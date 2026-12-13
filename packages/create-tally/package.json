@@ -1,0 +1,14 @@
+{
+  "name": "create-tally",
+  "version": "1.0.0",
+  "description": "One-command setup for Tally, cookieless self-hosted analytics on Cloudflare",
+  "license": "MIT",
+  "type": "module",
+  "bin": { "create-tally": "bin/create-tally.mjs" },
+  "files": ["bin", "template"],
+  "scripts": {
+    "prepack": "rm -rf template && mkdir template && cd ../../worker && cp -r src migrations scripts wrangler.toml package.json .dev.vars.example .gitignore README.md ../packages/create-tally/template/"
+  },
+  "engines": { "node": ">=18" },
+  "keywords": ["analytics", "cloudflare", "self-hosted", "privacy"]
+}

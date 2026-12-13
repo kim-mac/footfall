@@ -1,0 +1,4 @@
+node_modules
+.wrangler
+.dev.vars
+packages/create-tally/template

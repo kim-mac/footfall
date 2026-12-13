@@ -1,0 +1,19 @@
+{
+  "name": "tally-analytics",
+  "version": "1.0.0",
+  "description": "Client + server helpers for Tally, cookieless self-hosted web analytics",
+  "license": "MIT",
+  "type": "module",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": { "types": "./index.d.ts", "default": "./index.js" },
+    "./react": { "types": "./react.d.ts", "default": "./react.js" },
+    "./server": { "types": "./server.d.ts", "default": "./server.js" }
+  },
+  "files": ["*.js", "*.d.ts", "README.md"],
+  "sideEffects": false,
+  "peerDependencies": { "react": ">=17" },
+  "peerDependenciesMeta": { "react": { "optional": true } },
+  "keywords": ["analytics", "privacy", "cookieless", "cloudflare", "web-analytics", "plausible-alternative"]
+}

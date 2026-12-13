@@ -1,0 +1,698 @@
+/* Tally dashboard */
+(function () {
+  'use strict';
+  var SHARE = window.TALLY_SHARE || null;
+  var $app = document.getElementById('app');
+
+  // ---------------- utils ----------------
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function fmt(n) { n = Number(n) || 0; if (Math.abs(n) >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'M'; if (Math.abs(n) >= 1e4) return (n / 1e3).toFixed(n >= 1e5 ? 0 : 1) + 'k'; return n.toLocaleString(); }
+  function dur(s) { s = Math.round(Number(s) || 0); if (s < 60) return s + 's'; var m = Math.floor(s / 60); if (m < 60) return m + 'm ' + (s % 60) + 's'; return Math.floor(m / 60) + 'h ' + (m % 60) + 'm'; }
+  function ms(v) { return v == null ? '–' : v >= 1000 ? (v / 1000).toFixed(2) + 's' : Math.round(v) + 'ms'; }
+  function ago(ts) { var s = Math.round((Date.now() - ts) / 1000); return s < 60 ? s + 's' : s < 3600 ? Math.floor(s / 60) + 'm' : Math.floor(s / 3600) + 'h'; }
+  function flag(cc) { return cc && /^[A-Z]{2}$/.test(cc) && cc !== 'XX' && cc !== 'T1' ? String.fromCodePoint.apply(null, cc.split('').map(function (c) { return 127397 + c.charCodeAt(0); })) : '🌐'; }
+  var regionNames; try { regionNames = new Intl.DisplayNames(['en'], { type: 'region' }); } catch (e) {}
+  function country(cc) { try { return regionNames && cc && cc.length === 2 ? regionNames.of(cc) : cc; } catch (e) { return cc; } }
+  function hue(str) { var h = 0; for (var i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) % 360; return h; }
+  var SOURCE_COLORS = { X: '#000', Google: '#4285f4', ChatGPT: '#10a37f', Perplexity: '#20808d', Claude: '#d97757', Gemini: '#8e75ff', Reddit: '#ff4500', 'Hacker News': '#ff6600', LinkedIn: '#0a66c2', Facebook: '#1877f2', Instagram: '#e1306c', YouTube: '#ff0000', GitHub: '#24292f', Bing: '#008373', DuckDuckGo: '#de5833', 'Product Hunt': '#da552f', TikTok: '#111', Direct: '#737373', Bluesky: '#1185fe', Threads: '#111', Discord: '#5865f2' };
+  function srcIcon(name) {
+    var c = SOURCE_COLORS[name] || 'hsl(' + hue(String(name)) + ',55%,45%)';
+    var letter = name === 'Direct' ? '→' : String(name || '?').replace(/^www\./, '').charAt(0).toUpperCase();
+    return '<span class="favicon" style="background:' + c + '">' + esc(letter) + '</span>';
+  }
+  function toast(msg) { var t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(function () { t.remove(); }, 2600); }
+  function copy(text) { (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () { toast('Copied'); }, function () { prompt('Copy this:', text); }); }
+  window.__tallyCopy = function (btn) { copy(btn.parentNode.getAttribute('data-copy')); };
+
+  var LOGO = '<svg viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="var(--accent)"/><path d="M8 22V16M13 22V10M18 22V13M23 22V7" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>';
+  var DIM_LABELS = { source: 'Source', ref: 'Referrer', referrer: 'Referrer URL', utm_source: 'UTM source', medium: 'UTM medium', campaign: 'Campaign', content: 'UTM content', term: 'UTM term', country: 'Country', region: 'Region', city: 'City', device: 'Device', browser: 'Browser', os: 'OS', screen: 'Screen', lang: 'Language', entry: 'Entry page', exit: 'Exit page', page: 'Page', event: 'Event', returning: 'Visitor type' };
+  var PERIODS = [['today', 'Today'], ['yesterday', 'Yesterday'], ['24h', 'Last 24 hours'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['90d', 'Last 90 days'], ['6mo', 'Last 6 months'], ['12mo', 'Last 12 months'], ['custom', 'Custom range…']];
+  var TABS = [['overview', 'Overview'], ['realtime', 'Realtime'], ['goals', 'Goals & funnels'], ['journeys', 'Journeys'], ['performance', 'Performance'], ['crawlers', 'AI crawlers'], ['settings', 'Settings']];
+
+  // ---------------- state ----------------
+  var qs = new URLSearchParams(location.search);
+  var S = {
+    me: null, site: qs.get('site'), period: qs.get('period') || 'lastPeriod', from: qs.get('from') || '', to: qs.get('to') || '',
+    compare: qs.get('compare') !== 'false', tab: qs.get('tab') || 'overview', metric: 'visitors',
+    filters: [], ptab: {}, data: {}, timer: null,
+  };
+  qs.forEach(function (v, k) { if (k.indexOf('f_') === 0) S.filters.push({ dim: k.slice(2), value: v }); });
+  try { if (S.period === 'lastPeriod') S.period = localStorage.getItem('tally_period') || '7d'; } catch (e) { S.period = '7d'; }
+
+  function syncUrl() {
+    var p = new URLSearchParams();
+    if (S.site) p.set('site', S.site);
+    p.set('period', S.period);
+    if (S.period === 'custom') { p.set('from', S.from); p.set('to', S.to); }
+    if (!S.compare) p.set('compare', 'false');
+    if (S.tab !== 'overview') p.set('tab', S.tab);
+    S.filters.forEach(function (f) { p.append('f_' + f.dim, f.value); });
+    history.replaceState(null, '', location.pathname + '?' + p.toString());
+  }
+
+  function query(extra) {
+    var p = new URLSearchParams();
+    p.set('site', S.site);
+    p.set('period', S.period);
+    if (S.period === 'custom') { p.set('from', S.from); p.set('to', S.to); }
+    S.filters.forEach(function (f) { p.append('f_' + f.dim, f.value); });
+    if (SHARE) p.set('share', SHARE);
+    Object.keys(extra || {}).forEach(function (k) { if (extra[k] !== undefined && extra[k] !== null) p.set(k, extra[k]); });
+    return p.toString();
+  }
+
+  function api(path, opts) {
+    opts = opts || {};
+    var url = path + (SHARE && path.indexOf('share=') === -1 ? (path.indexOf('?') === -1 ? '?' : '&') + 'share=' + SHARE : '');
+    return fetch(url, { method: opts.method || 'GET', headers: opts.body ? { 'Content-Type': 'application/json' } : {}, body: opts.body ? JSON.stringify(opts.body) : undefined, credentials: 'same-origin' })
+      .then(function (r) {
+        if (r.status === 401 && !SHARE) { showLogin(); throw new Error('auth'); }
+        return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Request failed'); return j; });
+      });
+  }
+  function stats(name, extra) { return api('/api/stats/' + name + '?' + query(extra)); }
+
+  // ---------------- login ----------------
+  function showLogin(msg) {
+    clearInterval(S.timer);
+    $app.innerHTML = '<div class="login"><form class="card" id="lf"><h1>' + LOGO.replace('<svg', '<svg width="26" height="26"') + 'Tally</h1>' +
+      '<input class="ctl" type="password" id="pw" placeholder="Dashboard password" autocomplete="current-password" autofocus>' +
+      '<button class="btn primary" type="submit">Sign in</button><div class="err" id="le">' + esc(msg || '') + '</div></form></div>';
+    document.getElementById('lf').onsubmit = function (e) {
+      e.preventDefault();
+      var b = e.target.querySelector('button'); b.disabled = true;
+      fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: document.getElementById('pw').value }) })
+        .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error); }); })
+        .then(boot, function (err) { b.disabled = false; document.getElementById('le').textContent = err.message || 'Sign-in failed'; });
+    };
+  }
+
+  // ---------------- shell ----------------
+  function boot() {
+    api('/api/me').then(function (me) {
+      S.me = me;
+      if (!me.sites.length && me.role === 'admin') { S.tab = 'settings'; }
+      if (!me.sites.some(function (s) { return s.id === S.site; })) { try { S.site = localStorage.getItem('tally_site'); } catch (e) {} }
+      if (!me.sites.some(function (s) { return s.id === S.site; })) S.site = me.sites[0] ? me.sites[0].id : null;
+      shell();
+    }).catch(function (e) { if (e.message !== 'auth') $app.innerHTML = '<div class="wrap"><div class="empty">' + esc(e.message) + '</div></div>'; });
+  }
+
+  function isAdmin() { return S.me && S.me.role === 'admin'; }
+
+  function shell() {
+    var me = S.me;
+    var siteOpts = me.sites.map(function (s) { return '<option value="' + esc(s.id) + '"' + (s.id === S.site ? ' selected' : '') + '>' + esc(s.name || s.id) + '</option>'; }).join('');
+    var perOpts = PERIODS.map(function (p) { return '<option value="' + p[0] + '"' + (p[0] === S.period ? ' selected' : '') + '>' + p[1] + '</option>'; }).join('');
+    var tabs = TABS.filter(function (t) { return t[0] !== 'settings' || isAdmin(); });
+    $app.innerHTML =
+      '<div class="wrap">' +
+      '<div class="top"><div class="brand">' + LOGO + 'Tally</div>' +
+      (me.sites.length ? '<select class="ctl" id="site">' + siteOpts + '</select>' : '') +
+      '<button class="live" id="live" title="Visitors active in the last 5 minutes"><i></i><span id="liveN">0</span> live</button>' +
+      '<div class="spacer"></div>' +
+      '<select class="ctl" id="period">' + perOpts + '</select>' +
+      '<span id="custom" class="row-flex' + (S.period === 'custom' ? '' : ' hidden') + '"><input class="ctl" type="date" id="from" value="' + esc(S.from) + '"><span class="muted">→</span><input class="ctl" type="date" id="to" value="' + esc(S.to) + '"></span>' +
+      '<label class="switch muted" title="Compare with the previous period"><input type="checkbox" id="cmp"' + (S.compare ? ' checked' : '') + '>Compare</label>' +
+      (SHARE ? '' : '<select class="ctl" id="export" title="Export CSV"><option value="">Export</option><option value="sessions">Visits (CSV)</option><option value="pageviews">Pageviews (CSV)</option><option value="events">Events (CSV)</option></select>') +
+      (isAdmin() ? '<button class="btn" id="logout">Sign out</button>' : '') +
+      '</div>' +
+      '<div class="tabs" id="tabs">' + tabs.map(function (t) { return '<button data-tab="' + t[0] + '" class="' + (t[0] === S.tab ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>' +
+      '<div class="filters" id="filters"></div>' +
+      '<div id="view"></div>' +
+      (SHARE ? '<p class="note" style="margin-top:24px">Shared read-only dashboard · Cookieless analytics by Tally</p>' : '') +
+      '</div>';
+
+    var el = function (id) { return document.getElementById(id); };
+    if (el('site')) el('site').onchange = function (e) { S.site = e.target.value; try { localStorage.setItem('tally_site', S.site); } catch (x) {} S.filters = []; render(); };
+    el('period').onchange = function (e) {
+      S.period = e.target.value;
+      el('custom').classList.toggle('hidden', S.period !== 'custom');
+      if (S.period === 'custom') {
+        if (!S.from) { var d = new Date(); S.to = d.toISOString().slice(0, 10); d.setDate(d.getDate() - 13); S.from = d.toISOString().slice(0, 10); el('from').value = S.from; el('to').value = S.to; }
+      } else { try { localStorage.setItem('tally_period', S.period); } catch (x) {} }
+      render();
+    };
+    el('from').onchange = function (e) { S.from = e.target.value; render(); };
+    el('to').onchange = function (e) { S.to = e.target.value; render(); };
+    el('cmp').onchange = function (e) { S.compare = e.target.checked; render(); };
+    el('live').onclick = function () { S.tab = 'realtime'; markTab(); render(); };
+    if (el('export')) el('export').onchange = function (e) { if (e.target.value) { location.href = '/api/stats/export?' + query({ kind: e.target.value }); e.target.value = ''; } };
+    if (el('logout')) el('logout').onclick = function () { api('/api/logout', { method: 'POST' }).then(function () { showLogin(); }); };
+    el('tabs').onclick = function (e) { var t = e.target.getAttribute('data-tab'); if (t) { S.tab = t; markTab(); render(); } };
+    render();
+  }
+
+  function markTab() { Array.prototype.forEach.call(document.querySelectorAll('#tabs button'), function (b) { b.classList.toggle('on', b.getAttribute('data-tab') === S.tab); }); }
+
+  function renderFilters() {
+    var box = document.getElementById('filters');
+    if (!box) return;
+    var hide = S.tab === 'settings' || S.tab === 'realtime' || S.tab === 'crawlers';
+    box.innerHTML = hide ? '' : S.filters.map(function (f, i) {
+      var v = f.value.charAt(0) === '!' ? 'is not ' + f.value.slice(1) : f.value;
+      if (f.dim === 'country') v = (f.value.charAt(0) === '!' ? 'is not ' : '') + country(f.value.replace('!', ''));
+      return '<span class="chip">' + esc(DIM_LABELS[f.dim] || f.dim) + ' <b>' + esc(v) + '</b><button data-i="' + i + '" title="Remove filter">×</button></span>';
+    }).join('') + (S.filters.length > 1 ? '<button class="btn sm" id="clearf">Clear all</button>' : '');
+    box.onclick = function (e) {
+      var i = e.target.getAttribute('data-i');
+      if (i !== null) { S.filters.splice(+i, 1); render(); }
+      if (e.target.id === 'clearf') { S.filters = []; render(); }
+    };
+  }
+
+  function addFilter(dim, value) {
+    if (value == null || value === '') return;
+    S.filters = S.filters.filter(function (f) { return f.dim !== dim; });
+    S.filters.push({ dim: dim, value: String(value) });
+    if (S.tab !== 'overview' && S.tab !== 'goals' && S.tab !== 'journeys' && S.tab !== 'performance') S.tab = 'overview';
+    markTab();
+    render();
+  }
+
+  var renderSeq = 0;
+  function render() {
+    syncUrl();
+    renderFilters();
+    clearInterval(S.timer);
+    var view = document.getElementById('view');
+    if (!S.site && S.tab !== 'settings') { view.innerHTML = '<div class="card panel"><div class="empty">No sites yet.' + (isAdmin() ? ' Add your first site in Settings.' : '') + '</div></div>'; return; }
+    var seq = ++renderSeq;
+    var fn = { overview: overview, realtime: realtimeView, goals: goalsView, journeys: journeysView, performance: perfView, crawlers: crawlersView, settings: settingsView }[S.tab] || overview;
+    fn(view, function () { return seq === renderSeq; });
+    refreshLive();
+    S.timer = setInterval(function () {
+      refreshLive();
+      if (S.tab === 'realtime') realtimeView(view, function () { return true; }, true);
+      else if (S.tab === 'overview' && /today|24h/.test(S.period) && !document.hidden) overview(view, function () { return true; }, true);
+    }, S.tab === 'realtime' ? 10000 : 60000);
+  }
+
+  function refreshLive() {
+    if (!S.site) return;
+    stats('realtime').then(function (r) { var n = document.getElementById('liveN'); if (n) n.textContent = fmt(r.active); }).catch(function () {});
+  }
+
+  // ---------------- charts ----------------
+  function lineChart(svgHost, tipHost, series, prev, key, format, bucket) {
+    var W = svgHost.clientWidth || 900, H = 240, L = 44, R = 10, T = 10, B = 26;
+    var vals = series.map(function (d) { return d[key] || 0; });
+    var pvals = prev ? prev.map(function (d) { return d[key] || 0; }) : [];
+    var max = Math.max.apply(null, vals.concat(pvals).concat([1]));
+    var nice = Math.pow(10, Math.floor(Math.log10(max))); max = Math.ceil(max / nice) * nice || 1;
+    var n = Math.max(series.length - 1, 1);
+    var x = function (i) { return L + (i / n) * (W - L - R); };
+    var y = function (v) { return T + (1 - v / max) * (H - T - B); };
+    var out = '';
+    for (var g = 0; g <= 4; g++) {
+      var gv = (max / 4) * g, gy = y(gv);
+      out += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + gy + '" y2="' + gy + '" stroke="var(--line)" stroke-width="1"/>';
+      out += '<text x="' + (L - 8) + '" y="' + (gy + 4) + '" text-anchor="end" font-size="11" fill="var(--faint)">' + esc(format(gv, true)) + '</text>';
+    }
+    var path = function (arr) { return arr.map(function (v, i) { return (i ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(v).toFixed(1); }).join(''); };
+    if (prev && pvals.length) out += '<path d="' + path(pvals.slice(0, series.length)) + '" fill="none" stroke="var(--faint)" stroke-width="1.5" stroke-dasharray="4 4"/>';
+    if (vals.length) {
+      out += '<path d="' + path(vals) + 'L' + x(vals.length - 1) + ',' + y(0) + 'L' + x(0) + ',' + y(0) + 'Z" fill="var(--accent-soft)"/>';
+      out += '<path d="' + path(vals) + '" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linejoin="round"/>';
+    }
+    var step = Math.ceil(series.length / Math.max(2, Math.floor(W / 90)));
+    series.forEach(function (d, i) {
+      if (i % step) return;
+      out += '<text x="' + x(i) + '" y="' + (H - 6) + '" text-anchor="middle" font-size="11" fill="var(--faint)">' + esc(label(d.t, bucket)) + '</text>';
+    });
+    out += '<line id="xh" y1="' + T + '" y2="' + (H - B) + '" stroke="var(--faint)" stroke-width="1" visibility="hidden"/><circle id="xd" r="4" fill="var(--accent)" visibility="hidden"/>';
+    svgHost.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    svgHost.innerHTML = out;
+    var xh = svgHost.querySelector('#xh'), xd = svgHost.querySelector('#xd');
+    svgHost.onmousemove = function (e) {
+      var r = svgHost.getBoundingClientRect();
+      var px = (e.clientX - r.left) * (W / r.width);
+      var i = Math.round(((px - L) / (W - L - R)) * n);
+      if (i < 0 || i >= series.length) return;
+      xh.setAttribute('x1', x(i)); xh.setAttribute('x2', x(i)); xh.setAttribute('visibility', 'visible');
+      xd.setAttribute('cx', x(i)); xd.setAttribute('cy', y(vals[i])); xd.setAttribute('visibility', 'visible');
+      tipHost.innerHTML = '<b>' + esc(label(series[i].t, bucket, true)) + '</b><br>' + esc(format(vals[i])) + (prev && prev[i] ? '<br><span style="opacity:.7">Previous: ' + esc(format(pvals[i])) + '</span>' : '');
+      tipHost.style.display = 'block';
+      var left = (x(i) / W) * r.width + 16;
+      if (left > r.width - 170) left -= 190;
+      tipHost.style.left = left + 'px'; tipHost.style.top = '44px';
+    };
+    svgHost.onmouseleave = function () { tipHost.style.display = 'none'; xh.setAttribute('visibility', 'hidden'); xd.setAttribute('visibility', 'hidden'); };
+  }
+
+  function barChart(host, data, keys, colors, labels, bucket) {
+    var W = host.clientWidth || 900, H = 180, B = 22, T = 6;
+    var max = Math.max.apply(null, data.map(function (d) { return keys.reduce(function (a, k) { return a + (d[k] || 0); }, 0); }).concat([1]));
+    var bw = W / Math.max(data.length, 1), gap = Math.min(4, bw * 0.2), out = '';
+    data.forEach(function (d, i) {
+      var y0 = H - B;
+      keys.forEach(function (k, j) {
+        var h = ((d[k] || 0) / max) * (H - B - T);
+        if (h > 0) out += '<rect x="' + (i * bw + gap / 2) + '" y="' + (y0 - h) + '" width="' + Math.max(1, bw - gap) + '" height="' + h + '" rx="2" fill="' + colors[j] + '"><title>' + esc(labels ? labels(d) : '') + '</title></rect>';
+        y0 -= h;
+      });
+    });
+    var step = Math.ceil(data.length / Math.max(2, Math.floor(W / 80)));
+    data.forEach(function (d, i) { if (i % step === 0 && d.t) out += '<text x="' + (i * bw + bw / 2) + '" y="' + (H - 5) + '" text-anchor="middle" font-size="11" fill="var(--faint)">' + esc(label(d.t, bucket)) + '</text>'; });
+    host.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    host.style.height = H + 'px';
+    host.innerHTML = out;
+  }
+
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function label(t, bucket, long) {
+    if (!t) return '';
+    if (bucket === 'hour') { var h = +t.slice(11, 13); var hl = (h % 12 || 12) + (h < 12 ? 'am' : 'pm'); return long ? MONTHS[+t.slice(5, 7) - 1] + ' ' + +t.slice(8, 10) + ', ' + hl : hl; }
+    if (bucket === 'month') return MONTHS[+t.slice(5, 7) - 1] + (long ? ' ' + t.slice(0, 4) : '');
+    return MONTHS[+t.slice(5, 7) - 1] + ' ' + +t.slice(8, 10);
+  }
+
+  // ---------------- lists ----------------
+  function listRows(rows, opts) {
+    // opts: { key, metric, metric2, fmt, fmt2, dim, icon, label }
+    if (!rows || !rows.length) return '<div class="empty">' + (opts.empty || 'No data for this period') + '</div>';
+    var max = Math.max.apply(null, rows.map(function (r) { return r[opts.metric] || 0; }).concat([1]));
+    return '<div class="cols"><span>' + esc(opts.title || '') + '</span>' + (opts.metric2 ? '<span>' + esc(opts.h2) + '</span>' : '') + '<span>' + esc(opts.h1) + '</span></div>' +
+      rows.map(function (r) {
+        var name = r[opts.key || 'name'];
+        var shown = opts.label ? opts.label(r) : esc(name == null ? '(none)' : name);
+        return '<div class="r' + (opts.dim ? '' : ' static') + '" data-dim="' + esc(opts.dim || '') + '" data-v="' + esc(opts.value ? opts.value(r) : name) + '" title="' + esc(name) + '">' +
+          '<div class="bar" style="width:' + (((r[opts.metric] || 0) / max) * 100).toFixed(1) + '%"></div>' +
+          '<span class="n">' + shown + '</span>' +
+          (opts.metric2 ? '<span class="m sub">' + (opts.fmt2 || fmt)(r[opts.metric2]) + '</span>' : '') +
+          '<span class="m">' + (opts.fmt || fmt)(r[opts.metric]) + '</span></div>';
+      }).join('');
+  }
+
+  function bindRows(host) {
+    host.addEventListener('click', function (e) {
+      var r = e.target.closest('.r');
+      if (!r || r.classList.contains('static')) return;
+      var dim = r.getAttribute('data-dim');
+      if (dim === '__event') { openProps(r.getAttribute('data-v')); return; }
+      if (dim) { closeModal(); addFilter(dim, r.getAttribute('data-v')); }
+    });
+  }
+
+  // label renderers per dimension
+  function dimLabel(dim) {
+    if (dim === 'source') return function (r) { return srcIcon(r.name) + ' ' + esc(r.name); };
+    if (dim === 'ref') return function (r) { return srcIcon(r.name) + ' ' + esc(r.name); };
+    if (dim === 'country') return function (r) { return flag(r.name) + ' ' + esc(country(r.name)); };
+    return null;
+  }
+
+  // ---------------- panels (overview) ----------------
+  var PANELS = [
+    { id: 'src', tabs: [['source', 'Sources'], ['ref', 'Referrers'], ['campaign', 'Campaigns'], ['medium', 'UTM medium']], h1: 'Visitors' },
+    { id: 'pages', tabs: [['page', 'Top pages'], ['entry', 'Entry pages'], ['exit', 'Exit pages']], h1: 'Visitors' },
+    { id: 'loc', tabs: [['country', 'Countries'], ['region', 'Regions'], ['city', 'Cities']], h1: 'Visitors' },
+    { id: 'tech', tabs: [['device', 'Devices'], ['browser', 'Browsers'], ['os', 'OS'], ['screen', 'Screen'], ['lang', 'Language']], h1: 'Visitors' },
+  ];
+
+  function panelHtml(p) {
+    var cur = S.ptab[p.id] || p.tabs[0][0];
+    return '<div class="card panel" id="p-' + p.id + '"><div class="panel-head"><div class="ptabs">' +
+      p.tabs.map(function (t) { return '<a data-p="' + p.id + '" data-t="' + t[0] + '" class="' + (t[0] === cur ? 'on' : '') + '">' + t[1] + '</a>'; }).join('') +
+      '</div></div><div class="pbody"><div class="empty">Loading…</div></div><div class="more"><a data-more="' + p.id + '">Details</a></div></div>';
+  }
+
+  function loadPanel(p, isCurrent) {
+    var dim = S.ptab[p.id] || p.tabs[0][0];
+    var body = document.querySelector('#p-' + p.id + ' .pbody');
+    if (!body) return;
+    stats('breakdown', { dim: dim, limit: 9 }).then(function (r) {
+      if (!isCurrent()) return;
+      var isPage = dim === 'page';
+      body.innerHTML = listRows(r.results, { dim: dim, metric: 'visitors', h1: 'Visitors', metric2: isPage ? 'pageviews' : null, h2: 'Views', label: dimLabel(dim) });
+    }).catch(function (e) { body.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+
+  function overview(view, isCurrent, silent) {
+    if (!silent) {
+      view.innerHTML =
+        '<div class="card kpis" id="kpis"></div>' +
+        '<div class="card chart-card"><div class="chart-head"><span id="chartTitle"></span><div class="legend"><span><i></i>This period</span>' + (S.compare ? '<span><i class="prev"></i>Previous</span>' : '') + '</div></div><svg class="chart" id="chart"></svg><div class="tip" id="tip"></div></div>' +
+        '<div class="grid">' + PANELS.map(panelHtml).join('') +
+        '<div class="card panel" id="p-events"><div class="panel-head"><div class="ptabs"><a class="on">Custom events</a></div></div><div class="pbody"><div class="empty">Loading…</div></div></div>' +
+        '<div class="card panel" id="p-goals"><div class="panel-head"><div class="ptabs"><a class="on" id="goalsTab">Goal conversions</a></div></div><div class="pbody"><div class="empty">Loading…</div></div></div>' +
+        '</div>';
+      view.querySelector('.grid').addEventListener('click', function (e) {
+        var t = e.target;
+        if (t.getAttribute('data-p')) { S.ptab[t.getAttribute('data-p')] = t.getAttribute('data-t'); Array.prototype.forEach.call(t.parentNode.children, function (a) { a.classList.toggle('on', a === t); }); loadPanel(PANELS.filter(function (p) { return p.id === t.getAttribute('data-p'); })[0], isCurrent); }
+        if (t.getAttribute('data-more')) { var pid = t.getAttribute('data-more'); var pp = PANELS.filter(function (p) { return p.id === pid; })[0]; openDetails(S.ptab[pid] || pp.tabs[0][0]); }
+      });
+      bindRows(view.querySelector('.grid'));
+    }
+    stats('overview', { compare: S.compare ? 'true' : 'false' }).then(function (d) {
+      if (!isCurrent()) return;
+      S.data.overview = d;
+      drawKpis(d);
+      drawMain();
+    }).catch(function (e) { if (e.message !== 'auth') document.getElementById('kpis').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+    PANELS.forEach(function (p) { loadPanel(p, isCurrent); });
+    stats('events').then(function (r) {
+      if (!isCurrent()) return;
+      var rows = r.results.filter(function (x) { return x.name !== 'JS Error'; });
+      document.querySelector('#p-events .pbody').innerHTML = listRows(rows, { dim: '__event', metric: 'visitors', h1: 'Visitors', metric2: 'count', h2: 'Events', label: function (x) { return esc(x.name) + ' <span class="muted">· ' + x.conversion_rate + '%</span>'; } });
+    });
+    stats('goals').then(function (r) {
+      if (!isCurrent()) return;
+      var body = document.querySelector('#p-goals .pbody');
+      if (!r.goals.length) { body.innerHTML = '<div class="empty">No goals yet.' + (isAdmin() ? ' <a href="#" id="mkgoal">Add a goal</a>' : '') + '</div>'; var mk = document.getElementById('mkgoal'); if (mk) mk.onclick = function (e) { e.preventDefault(); S.tab = 'goals'; markTab(); render(); }; return; }
+      body.innerHTML = listRows(r.goals, { metric: 'visitors', h1: 'Uniques', metric2: 'conversion_rate', h2: 'CR', fmt2: function (v) { return v + '%'; }, label: function (g) { return esc(g.name); } });
+    });
+  }
+
+  var METRICS = [
+    ['visitors', 'Unique visitors', fmt], ['visits', 'Total visits', fmt], ['pageviews', 'Pageviews', fmt],
+    ['views_per_visit', 'Views per visit', function (v) { return (Math.round(v * 100) / 100).toString(); }],
+    ['bounce_rate', 'Bounce rate', function (v) { return Math.round(v) + '%'; }, true], ['avg_duration', 'Visit duration', function (v) { return dur(v); }],
+    ['events', 'Events', fmt],
+  ];
+
+  function drawKpis(d) {
+    var box = document.getElementById('kpis');
+    box.innerHTML = METRICS.map(function (m) {
+      var c = d.change ? d.change[m[0]] : undefined;
+      var cls = c == null ? 'flat' : (m[3] ? -c : c) > 0 ? 'up' : (m[3] ? -c : c) < 0 ? 'down' : 'flat';
+      var ctext = !S.compare ? '' : c == null ? (d.previous ? '–' : '') : (c > 0 ? '↑ ' : c < 0 ? '↓ ' : '') + Math.abs(c) + '%';
+      return '<div class="kpi' + (S.metric === m[0] ? ' on' : '') + '" data-m="' + m[0] + '"><div class="l">' + m[1] + '</div><div class="v">' + m[2](d.kpis[m[0]]) + '</div><div class="c ' + cls + '">' + ctext + '</div></div>';
+    }).join('');
+    box.onclick = function (e) {
+      var k = e.target.closest('.kpi'); if (!k) return;
+      var m = k.getAttribute('data-m');
+      if (m === 'events') { var ev = document.getElementById('p-events'); if (ev) ev.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+      S.metric = m; drawKpis(S.data.overview); drawMain();
+    };
+  }
+
+  function drawMain() {
+    var d = S.data.overview; if (!d) return;
+    var m = METRICS.filter(function (x) { return x[0] === S.metric; })[0] || METRICS[0];
+    var add = function (arr) { return (arr || []).map(function (p) { var o = Object.assign({}, p); o.views_per_visit = p.visits ? p.pageviews / p.visits : 0; return o; }); };
+    document.getElementById('chartTitle').textContent = m[1];
+    lineChart(document.getElementById('chart'), document.getElementById('tip'), add(d.series), S.compare ? add(d.previous_series) : null, m[0], m[2], d.period.bucket);
+  }
+
+  // ---------------- modal ----------------
+  function modal(title, inner) {
+    closeModal();
+    var bg = document.createElement('div');
+    bg.className = 'modal-bg';
+    bg.innerHTML = '<div class="card modal"><div class="modal-head"><b style="flex:1">' + title + '</b><button class="btn sm" id="mx">Close</button></div><div class="modal-body" id="mb">' + inner + '</div></div>';
+    bg.onclick = function (e) { if (e.target === bg || e.target.id === 'mx') closeModal(); };
+    document.body.appendChild(bg);
+    document.addEventListener('keydown', escClose);
+    bindRows(bg.querySelector('#mb'));
+    return bg.querySelector('#mb');
+  }
+  function escClose(e) { if (e.key === 'Escape') closeModal(); }
+  function closeModal() { var m = document.querySelector('.modal-bg'); if (m) m.remove(); document.removeEventListener('keydown', escClose); }
+
+  function openDetails(dim) {
+    var body = modal(esc(DIM_LABELS[dim] || dim), '<input class="ctl" id="ds" placeholder="Search…" style="width:100%;margin:8px 0"><div id="dt"><div class="empty">Loading…</div></div>');
+    var t;
+    function load() {
+      stats('breakdown', { dim: dim, limit: 100, search: body.querySelector('#ds').value || undefined }).then(function (r) {
+        var rows = r.results;
+        var isPage = dim === 'page';
+        var cols = isPage ? [['visitors', 'Visitors', fmt], ['pageviews', 'Views', fmt], ['avg_time', 'Time on page', dur], ['avg_scroll', 'Scroll', function (v) { return v + '%'; }]]
+          : [['visitors', 'Visitors', fmt], ['visits', 'Visits', fmt], ['bounce_rate', 'Bounce', function (v) { return v + '%'; }], ['avg_duration', 'Duration', dur]];
+        var lab = dimLabel(dim);
+        body.querySelector('#dt').innerHTML = rows.length ? '<table class="t"><tr><th>' + esc(DIM_LABELS[dim] || dim) + '</th>' + cols.map(function (c) { return '<th class="r-al">' + c[1] + '</th>'; }).join('') + '</tr>' +
+          rows.map(function (x) { return '<tr class="r" data-dim="' + esc(dim) + '" data-v="' + esc(x.name) + '" style="display:table-row"><td>' + (lab ? lab(x) : esc(x.name)) + '</td>' + cols.map(function (c) { return '<td class="r-al">' + c[2](x[c[0]]) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>'
+          : '<div class="empty">No results</div>';
+      });
+    }
+    body.querySelector('#ds').oninput = function () { clearTimeout(t); t = setTimeout(load, 250); };
+    load();
+  }
+
+  function openProps(name) {
+    var body = modal('Event: ' + esc(name), '<div class="row-flex" style="margin:8px 0"><button class="btn sm" id="fe">Filter dashboard by this event</button></div><div id="pt"><div class="empty">Loading…</div></div>');
+    body.querySelector('#fe').onclick = function () { closeModal(); addFilter('event', name); };
+    stats('props', { name: name }).then(function (r) {
+      if (!r.results.length) { body.querySelector('#pt').innerHTML = '<div class="empty">This event has no properties</div>'; return; }
+      var groups = {};
+      r.results.forEach(function (x) { (groups[x.prop] = groups[x.prop] || []).push(x); });
+      body.querySelector('#pt').innerHTML = Object.keys(groups).map(function (k) {
+        return '<div class="section-title" style="font-size:13px">' + esc(k) + '</div>' + listRows(groups[k].slice(0, 25), { key: 'value', metric: 'count', h1: 'Events', metric2: 'visitors', h2: 'Visitors' });
+      }).join('');
+    });
+  }
+
+  // ---------------- realtime ----------------
+  function realtimeView(view, isCurrent, silent) {
+    if (!silent) view.innerHTML = '<div class="stat-row"><div class="card stat"><div class="l">Visitors right now</div><div class="v" id="rtN">–</div><div class="s">active in the last 5 minutes</div></div></div>' +
+      '<div class="card chart-card"><div class="chart-head"><span>Pageviews per minute, last 30 minutes</span></div><svg class="chart" id="rtc" style="height:180px"></svg></div>' +
+      '<div class="grid three"><div class="card panel"><div class="panel-head"><b>Pages</b></div><div id="rtP"></div></div><div class="card panel"><div class="panel-head"><b>Sources</b></div><div id="rtS"></div></div><div class="card panel"><div class="panel-head"><b>Countries</b></div><div id="rtC"></div></div></div>' +
+      '<div class="card panel" style="margin-top:12px"><div class="panel-head"><b>Live activity</b><span class="muted">last 30 minutes</span></div><div class="feed" id="rtF"></div></div>';
+    stats('realtime').then(function (r) {
+      if (!isCurrent() || !document.getElementById('rtN')) return;
+      document.getElementById('rtN').textContent = fmt(r.active);
+      var ln = document.getElementById('liveN'); if (ln) ln.textContent = fmt(r.active);
+      barChart(document.getElementById('rtc'), r.minutes.map(function (m) { return { t: '', pageviews: m.pageviews, ago: m.ago }; }), ['pageviews'], ['var(--accent)'], function (d) { return d.pageviews + ' pageviews · ' + d.ago + ' min ago'; });
+      document.getElementById('rtP').innerHTML = listRows(r.pages, { empty: 'Nobody on the site right now', metric: 'visitors', h1: 'Visitors' });
+      document.getElementById('rtS').innerHTML = listRows(r.sources, { empty: 'Nobody on the site right now', metric: 'visitors', h1: 'Visitors', label: dimLabel('source') });
+      document.getElementById('rtC').innerHTML = listRows(r.countries, { empty: 'Nobody on the site right now', metric: 'visitors', h1: 'Visitors', label: dimLabel('country') });
+      document.getElementById('rtF').innerHTML = r.feed.length ? r.feed.map(function (e) {
+        var what = e.type === 'pageview' ? 'viewed <b>' + esc(e.path) + '</b>' : 'triggered <b>' + esc(e.name) + '</b> on ' + esc(e.path);
+        return '<div><span class="ago">' + ago(e.ts) + ' ago</span><span>' + flag(e.country) + ' ' + esc([e.city, country(e.country)].filter(Boolean).join(', ') || 'Unknown') + ' · ' + esc(e.device || '') + ' · ' + esc(e.source || '') + ' — ' + what + '</span></div>';
+      }).join('') : '<div class="empty">No activity in the last 30 minutes</div>';
+    });
+  }
+
+  // ---------------- goals & funnels ----------------
+  function goalsView(view, isCurrent) {
+    view.innerHTML = '<div class="card panel"><div class="panel-head"><b>Goals</b><span class="muted" id="gTotal"></span></div><div id="gl"><div class="empty">Loading…</div></div>' +
+      (isAdmin() ? '<form class="form" id="gf" style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px"><div class="inline">' +
+        '<select class="ctl" name="kind"><option value="event">Custom event</option><option value="page">Page visit</option></select>' +
+        '<input class="ctl" name="match" placeholder="Event name or /path (use * as wildcard)" style="flex:1;min-width:220px">' +
+        '<input class="ctl" name="name" placeholder="Display name (optional)">' +
+        '<button class="btn primary">Add goal</button></div></form>' : '') + '</div>' +
+      '<div class="section-title">Funnels</div><div id="fl"><div class="empty">Loading…</div></div>' +
+      (isAdmin() ? '<div class="card panel" style="margin-top:12px"><div class="panel-head"><b>New funnel</b></div><form class="form" id="ff"><input class="ctl" name="name" placeholder="Funnel name, e.g. Convert flow"><div id="steps"></div><div class="row-flex"><button type="button" class="btn sm" id="addStep">+ Step</button><div class="spacer"></div><button class="btn primary">Create funnel</button></div></form></div>' : '');
+
+    function loadGoals() {
+      stats('goals').then(function (r) {
+        if (!isCurrent()) return;
+        document.getElementById('gTotal').textContent = r.total_visitors ? fmt(r.total_visitors) + ' visitors in period' : '';
+        document.getElementById('gl').innerHTML = r.goals.length ? '<table class="t"><tr><th>Goal</th><th>Type</th><th class="r-al">Uniques</th><th class="r-al">Total</th><th class="r-al">Conv. rate</th>' + (isAdmin() ? '<th></th>' : '') + '</tr>' +
+          r.goals.map(function (g) { return '<tr><td><b>' + esc(g.name) + '</b><div class="note">' + esc(g.match) + '</div></td><td>' + (g.kind === 'page' ? 'Page' : 'Event') + '</td><td class="r-al">' + fmt(g.visitors) + '</td><td class="r-al">' + fmt(g.completions) + '</td><td class="r-al"><b>' + g.conversion_rate + '%</b></td>' + (isAdmin() ? '<td class="r-al"><button class="btn sm danger" data-dg="' + g.id + '">Delete</button></td>' : '') + '</tr>'; }).join('') + '</table>'
+          : '<div class="empty">No goals yet. Goals track conversions like "convert_done" or a visit to /pricing.</div>';
+      });
+    }
+    function loadFunnels() {
+      stats('funnels').catch(function () { return []; }).then(function (list) {
+        if (!isCurrent()) return;
+        var box = document.getElementById('fl');
+        if (!list.length) { box.innerHTML = '<div class="card panel"><div class="empty">No funnels yet. A funnel shows where people drop off, e.g. / → /images → convert_done → download.</div></div>'; return; }
+        box.innerHTML = list.map(function (f) { return '<div class="card panel" style="margin-bottom:12px" id="fn' + f.id + '"><div class="panel-head"><b>' + esc(f.name) + '</b><span class="row-flex"><span class="muted" id="fc' + f.id + '"></span>' + (isAdmin() ? '<button class="btn sm danger" data-df="' + f.id + '">Delete</button>' : '') + '</span></div><div class="fbody"><div class="empty">Loading…</div></div></div>'; }).join('');
+        list.forEach(function (f) {
+          stats('funnel', { id: f.id }).then(function (r) {
+            document.getElementById('fc' + f.id).textContent = r.conversion_rate + '% complete';
+            document.querySelector('#fn' + f.id + ' .fbody').innerHTML = r.steps.map(function (s, i) {
+              return '<div class="funnel-step"><span class="muted">' + (i + 1) + '</span><div class="fbar"><span class="fill" style="width:' + Math.max(s.conversion, 0.5) + '%"></span><em>' + esc(s.label) + ' <span class="muted">(' + (s.kind === 'event' ? 'event' : 'page') + ')</span></em></div><span class="num"><b>' + fmt(s.visits) + '</b> <span class="muted">' + s.conversion + '%</span></span><span class="drop note">' + (i ? '↓ ' + fmt(s.dropoff) + ' dropped (' + s.dropoff_rate + '%)' : 'visits') + '</span></div>';
+            }).join('');
+          }).catch(function (e) { document.querySelector('#fn' + f.id + ' .fbody').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+        });
+      });
+    }
+    loadGoals(); loadFunnels();
+    view.onclick = function (e) {
+      var dg = e.target.getAttribute('data-dg'), df = e.target.getAttribute('data-df');
+      if (dg && confirm('Delete this goal?')) api('/api/sites/' + S.site + '/goals/' + dg, { method: 'DELETE' }).then(loadGoals);
+      if (df && confirm('Delete this funnel?')) api('/api/sites/' + S.site + '/funnels/' + df, { method: 'DELETE' }).then(loadFunnels);
+    };
+    if (!isAdmin()) return;
+    document.getElementById('gf').onsubmit = function (e) {
+      e.preventDefault();
+      var f = e.target;
+      api('/api/sites/' + S.site + '/goals', { method: 'POST', body: { kind: f.kind.value, match: f.match.value, name: f.name.value } }).then(function () { f.reset(); loadGoals(); toast('Goal added'); }, function (x) { toast(x.message); });
+    };
+    var steps = document.getElementById('steps');
+    function addStep(kind, match) {
+      var d = document.createElement('div');
+      d.className = 'inline step';
+      d.innerHTML = '<select class="ctl"><option value="page">Page</option><option value="event">Event</option></select><input class="ctl" placeholder="/path, /images/* or event name" style="flex:1;min-width:200px"><button type="button" class="btn sm">✕</button>';
+      d.querySelector('select').value = kind || 'page';
+      d.querySelector('input').value = match || '';
+      d.querySelector('button').onclick = function () { d.remove(); };
+      steps.appendChild(d);
+    }
+    addStep('page', '/'); addStep('page', ''); addStep('event', '');
+    document.getElementById('addStep').onclick = function () { addStep('page', ''); };
+    document.getElementById('ff').onsubmit = function (e) {
+      e.preventDefault();
+      var st = Array.prototype.map.call(steps.querySelectorAll('.step'), function (d) { return { kind: d.querySelector('select').value, match: d.querySelector('input').value.trim() }; }).filter(function (s) { return s.match; });
+      api('/api/sites/' + S.site + '/funnels', { method: 'POST', body: { name: e.target.name.value || 'Funnel', steps: st } }).then(function () { toast('Funnel created'); goalsView(view, isCurrent); }, function (x) { toast(x.message); });
+    };
+  }
+
+  // ---------------- journeys ----------------
+  function journeysView(view, isCurrent) {
+    view.innerHTML = '<div class="grid"><div class="card panel"><div class="panel-head"><b>Most common paths</b><span class="muted" id="jS"></span></div><div id="jP"><div class="empty">Loading…</div></div></div>' +
+      '<div class="card panel"><div class="panel-head"><b>Around a page</b><select class="ctl" id="jF"><option value="">Pick a page…</option></select></div><div id="jN"><div class="empty">Pick a page to see where visitors came from and where they went next.</div></div></div></div>';
+    stats('breakdown', { dim: 'page', limit: 50 }).then(function (r) {
+      var sel = document.getElementById('jF');
+      if (!sel) return;
+      sel.innerHTML += r.results.map(function (p) { return '<option>' + esc(p.name) + '</option>'; }).join('');
+      sel.onchange = function () { if (sel.value) around(sel.value); };
+    });
+    function around(p) {
+      document.getElementById('jN').innerHTML = '<div class="empty">Loading…</div>';
+      stats('journeys', { from: p }).then(function (r) {
+        document.getElementById('jN').innerHTML = '<div class="section-title" style="margin-top:4px;font-size:13px">Came from</div>' + listRows(r.previous, { metric: 'visits', h1: 'Visits' }) +
+          '<div class="section-title" style="font-size:13px">Went next</div>' + listRows(r.next, { metric: 'visits', h1: 'Visits' });
+      });
+    }
+    stats('journeys').then(function (r) {
+      if (!isCurrent()) return;
+      document.getElementById('jS').textContent = fmt(r.sessions) + ' visits';
+      document.getElementById('jP').innerHTML = listRows(r.paths, { metric: 'visits', h1: 'Visits', metric2: 'share', h2: 'Share', fmt2: function (v) { return v + '%'; }, label: function (x) { return esc(x.name).replace(/ → /g, ' <span class="muted">→</span> '); } });
+    });
+  }
+
+  // ---------------- performance ----------------
+  var VITALS = [['lcp', 'Largest Contentful Paint', 'Loading speed', ms], ['inp', 'Interaction to Next Paint', 'Responsiveness', ms], ['cls', 'Cumulative Layout Shift', 'Visual stability', function (v) { return v == null ? '–' : v.toFixed(3); }], ['fcp', 'First Contentful Paint', 'First render', ms], ['ttfb', 'Time to First Byte', 'Server response', ms]];
+  function perfView(view, isCurrent) {
+    view.innerHTML = '<div class="stat-row" id="vC"></div><div class="card panel"><div class="panel-head"><b>By page</b><span class="muted">p75 values from real visitors</span></div><div id="vP"><div class="empty">Loading…</div></div></div><div class="card panel" style="margin-top:12px"><div class="panel-head"><b>By device</b></div><div id="vD"></div></div>';
+    stats('vitals').then(function (r) {
+      if (!isCurrent()) return;
+      var o = r.overall;
+      document.getElementById('vC').innerHTML = VITALS.map(function (v) {
+        var m = o[v[0]];
+        return '<div class="card stat"><div class="l">' + v[1] + '</div><div class="v">' + v[3](m.p75) + '</div><div class="s">' + v[2] + ' · p75 ' + (m.rating ? '<span class="pill ' + m.rating + '">' + m.rating.replace('-', ' ') + '</span>' : '') + '</div><div class="dist"><span style="width:' + m.good + '%"></span><span style="width:' + m.needs_improvement + '%"></span><span style="width:' + m.poor + '%"></span></div><div class="s" style="margin-top:4px">' + fmt(m.samples) + ' samples</div></div>';
+      }).join('');
+      var table = function (rows, first) {
+        return rows.length ? '<table class="t"><tr><th>' + first + '</th><th class="r-al">Samples</th>' + VITALS.slice(0, 3).map(function (v) { return '<th class="r-al">' + v[0].toUpperCase() + '</th>'; }).join('') + '<th class="r-al">TTFB</th></tr>' +
+          rows.map(function (p) { return '<tr><td>' + esc(p.name) + '</td><td class="r-al">' + fmt(p.samples) + '</td>' + VITALS.slice(0, 3).concat([VITALS[4]]).map(function (v) { var m = p[v[0]]; return '<td class="r-al">' + (m.rating ? '<span class="pill ' + m.rating + '">' + v[3](m.p75) + '</span>' : '–') + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>' : '<div class="empty">No performance data yet</div>';
+      };
+      document.getElementById('vP').innerHTML = table(r.pages, 'Page');
+      document.getElementById('vD').innerHTML = table(r.devices, 'Device');
+    });
+  }
+
+  // ---------------- crawlers ----------------
+  var KIND = { ai_user: ['AI user fetches', 'Someone asked an AI about your page and it fetched it live'], ai_search: ['AI search crawls', 'Indexing for AI search answers'], ai_training: ['AI training crawls', 'Collecting data to train models'], search: ['Search engine crawls', 'Google, Bing and other search indexes'] };
+  function crawlersView(view, isCurrent) {
+    view.innerHTML = '<div class="stat-row" id="cT"></div><div class="card chart-card"><div class="chart-head"><span>Crawler hits</span><div class="legend"><span><i style="background:var(--violet)"></i>AI</span><span><i style="background:var(--blue)"></i>Search</span><span><i style="background:var(--faint)"></i>Other</span></div></div><svg class="chart" id="cC" style="height:180px"></svg></div>' +
+      '<div class="grid"><div class="card panel"><div class="panel-head"><b>Bots</b></div><div id="cB"></div></div><div class="card panel"><div class="panel-head"><b>Most-fetched pages</b></div><div id="cP"></div></div></div><div id="cSetup"></div>';
+    stats('crawlers').then(function (r) {
+      if (!isCurrent()) return;
+      document.getElementById('cT').innerHTML = Object.keys(KIND).map(function (k) { return '<div class="card stat"><div class="l">' + KIND[k][0] + '</div><div class="v">' + fmt(r.totals[k]) + '</div><div class="s">' + KIND[k][1] + '</div></div>'; }).join('');
+      barChart(document.getElementById('cC'), r.series, ['ai', 'search', 'other'], ['var(--violet)', 'var(--blue)', 'var(--faint)'], function (d) { return d.t + ': ' + d.ai + ' AI · ' + d.search + ' search'; }, r.bucket);
+      var kindLabel = { ai_user: 'AI user', ai_search: 'AI search', ai_training: 'AI training', search: 'Search', other: 'Other' };
+      document.getElementById('cB').innerHTML = r.bots.length ? '<table class="t"><tr><th>Bot</th><th>Type</th><th class="r-al">Hits</th><th class="r-al">Last seen</th></tr>' + r.bots.map(function (b) { return '<tr><td><b>' + esc(b.bot) + '</b><div class="note">' + esc(b.owner || '') + '</div></td><td>' + kindLabel[b.kind] + '</td><td class="r-al">' + fmt(b.hits) + '</td><td class="r-al">' + ago(b.last_seen) + ' ago</td></tr>'; }).join('') + '</table>' : '<div class="empty">No crawler hits yet</div>';
+      document.getElementById('cP').innerHTML = listRows(r.pages, { metric: 'hits', h1: 'Hits', metric2: 'ai_user', h2: 'AI user' });
+      var total = r.totals.ai_user + r.totals.ai_search + r.totals.ai_training + r.totals.search + r.totals.other;
+      if (!total && isAdmin()) document.getElementById('cSetup').innerHTML = '<div class="card panel" style="margin-top:12px"><b>Bots don\'t run JavaScript, so crawler visits are logged from your server.</b><p class="note">Open Settings → your site → "AI crawler tracking" for a copy-paste snippet (Cloudflare Pages, Next.js, Express).</p></div>';
+    });
+  }
+
+  // ---------------- settings ----------------
+  var TZ = (function () { try { return Intl.supportedValuesOf('timeZone'); } catch (e) { return ['UTC', 'America/Chicago', 'America/New_York', 'America/Los_Angeles', 'Europe/London', 'Europe/Berlin', 'Asia/Kolkata', 'Asia/Tokyo']; } })();
+  function snippet(s, opts) {
+    return '<script defer src="' + location.origin + '/t.js" data-site="' + s.id + '"' + (s.track_returning ? ' data-returning="true"' : '') + '></script>';
+  }
+  function settingsView(view) {
+    view.innerHTML = '<div class="section-title" style="margin-top:0">Sites</div><div id="sites"></div>' +
+      '<div class="card site-card"><b>Add a site</b><form class="form" id="as" style="margin-top:10px"><div class="inline"><input class="ctl" name="domain" placeholder="example.com" required><input class="ctl" name="id" placeholder="id (e.g. example)" required pattern="[a-z0-9][a-z0-9-]*"><select class="ctl" name="timezone">' + TZ.map(function (z) { return '<option' + (z === Intl.DateTimeFormat().resolvedOptions().timeZone ? ' selected' : '') + '>' + esc(z) + '</option>'; }).join('') + '</select><button class="btn primary">Add site</button></div></form></div>' +
+      '<div class="section-title">Reports & alerts</div><div class="card site-card" id="notif"><div class="empty">Loading…</div></div>' +
+      '<div class="section-title">API keys</div><div class="card site-card" id="keys"></div>' +
+      '<div class="section-title">Data</div><div class="card site-card" id="data"></div>';
+    var as = document.getElementById('as');
+    as.domain.oninput = function () { if (!as.id.dataset.touched) as.id.value = as.domain.value.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split(/[./]/)[0].replace(/[^a-z0-9-]/g, ''); };
+    as.id.oninput = function () { as.id.dataset.touched = '1'; };
+    as.onsubmit = function (e) {
+      e.preventDefault();
+      api('/api/sites', { method: 'POST', body: { domain: as.domain.value, id: as.id.value, timezone: as.timezone.value } }).then(function (s) {
+        toast('Site added'); S.site = s.id; boot();
+      }, function (x) { toast(x.message); });
+    };
+    loadSites(); loadNotif(); loadKeys();
+  }
+
+  function loadSites() {
+    api('/api/sites').then(function (list) {
+      var box = document.getElementById('sites');
+      if (!box) return;
+      box.innerHTML = list.length ? list.map(function (s) {
+        var share = s.share_token ? location.origin + '/share/' + s.share_token : '';
+        var pages = "// functions/_middleware.js  (Cloudflare Pages)\nimport { tallyCrawlers } from 'tally-analytics/server';\nexport const onRequest = tallyCrawlers({\n  host: '" + location.origin + "',\n  site: '" + s.id + "',\n  key: '" + s.ingest_key + "',\n});";
+        return '<div class="card site-card" data-site="' + esc(s.id) + '"><div class="row-flex"><b style="font-size:15px">' + esc(s.name || s.id) + '</b><span class="muted">' + esc(s.domain) + ' · id: ' + esc(s.id) + '</span><div class="spacer"></div><button class="btn sm danger" data-act="delete">Delete</button></div>' +
+          '<div class="form" style="margin-top:12px">' +
+          '<label>Tracking script, paste into &lt;head&gt;<div class="code" data-copy="' + esc(snippet(s)) + '">' + esc(snippet(s)) + '<button class="btn sm" type="button" onclick="__tallyCopy(this)">Copy</button></div></label>' +
+          '<div class="inline"><label>Timezone<select class="ctl" data-act="tz">' + TZ.map(function (z) { return '<option' + (z === s.timezone ? ' selected' : '') + '>' + esc(z) + '</option>'; }).join('') + '</select></label>' +
+          '<label class="switch"><input type="checkbox" data-act="returning"' + (s.track_returning ? ' checked' : '') + '>Track returning visitors</label></div>' +
+          '<div class="note">Returning visitors stores a random anonymous ID in the visitor\'s browser (localStorage, no cookie). Turning it on updates the snippet above with <code>data-returning="true"</code>, so update it on your site too. It may need a mention in your privacy policy.</div>' +
+          '<div class="inline"><label class="switch"><input type="checkbox" data-act="share"' + (share ? ' checked' : '') + '>Public share link</label>' + (share ? '<button class="btn sm" type="button" data-act="rotate">New link</button>' : '') + '</div>' +
+          (share ? '<div class="code" data-copy="' + esc(share) + '">' + esc(share) + '<button class="btn sm" type="button" onclick="__tallyCopy(this)">Copy</button></div>' : '') +
+          '<details><summary style="cursor:pointer;font-weight:600;color:var(--text)">AI crawler tracking</summary><p class="note">Bots don\'t run JavaScript, so your server sends each bot visit to Tally in the background. It never slows down your pages. For Cloudflare Pages (FileKit), add this file and run <code>npm i tally-analytics</code>:</p>' +
+          '<div class="code" data-copy="' + esc(pages) + '">' + esc(pages) + '<button class="btn sm" type="button" onclick="__tallyCopy(this)">Copy</button></div><p class="note">Ingest key: <code>' + esc(s.ingest_key) + '</code> <button class="btn sm" type="button" data-act="rotkey">Rotate key</button></p></details>' +
+          '</div></div>';
+      }).join('') : '<div class="card site-card"><div class="empty">No sites yet. Add one below.</div></div>';
+      box.onchange = function (e) {
+        var card = e.target.closest('[data-site]'); if (!card) return;
+        var id = card.getAttribute('data-site'), act = e.target.getAttribute('data-act');
+        var body = act === 'tz' ? { timezone: e.target.value } : act === 'returning' ? { track_returning: e.target.checked } : act === 'share' ? { share: e.target.checked ? 'on' : 'off' } : null;
+        if (body) api('/api/sites/' + id, { method: 'PATCH', body: body }).then(function () { toast('Saved'); loadSites(); refreshMe(); }, function (x) { toast(x.message); });
+      };
+      box.onclick = function (e) {
+        var card = e.target.closest('[data-site]'); if (!card) return;
+        var id = card.getAttribute('data-site'), act = e.target.getAttribute('data-act');
+        if (act === 'rotate') api('/api/sites/' + id, { method: 'PATCH', body: { share: 'rotate' } }).then(loadSites);
+        if (act === 'rotkey' && confirm('Rotate the ingest key? Your server snippet must be updated.')) api('/api/sites/' + id, { method: 'PATCH', body: { rotate_ingest_key: true } }).then(loadSites);
+        if (act === 'delete' && prompt('This deletes the site and ALL its data. Type the site id to confirm:') === id) api('/api/sites/' + id, { method: 'DELETE' }).then(function () { toast('Site deleted'); S.site = null; boot(); });
+      };
+    });
+  }
+  function refreshMe() { api('/api/me').then(function (me) { S.me = me; }); }
+
+  function loadNotif() {
+    api('/api/settings').then(function (s) {
+      var box = document.getElementById('notif'); if (!box) return;
+      var prov = { resend: 'Resend', cloudflare: 'Cloudflare Email', none: 'not configured' }[s.email_provider];
+      box.innerHTML = '<form class="form" id="nf">' +
+        '<div class="note">Email delivery: <b>' + prov + '</b>' + (s.email_provider === 'none' ? '. Add a <code>RESEND_API_KEY</code> secret or the <code>EMAIL</code> send_email binding (see README).' : '') + '</div>' +
+        '<div class="inline"><label class="switch"><input type="checkbox" name="report_enabled"' + (s.report_enabled === '1' ? ' checked' : '') + '>Weekly email report (Mondays)</label></div>' +
+        '<div class="inline"><label style="flex:1">Report email<input class="ctl" name="report_email" type="email" value="' + esc(s.report_email) + '" placeholder="you@example.com"></label><label style="flex:1">Send from (Cloudflare Email)<input class="ctl" name="email_from" value="' + esc(s.email_from) + '" placeholder="tally@yourdomain.com"></label></div>' +
+        '<div class="inline"><label class="switch"><input type="checkbox" name="alerts_enabled"' + (s.alerts_enabled === '1' ? ' checked' : '') + '>Traffic spike alerts</label></div>' +
+        '<div class="inline"><label style="flex:2">Webhook (Discord or Slack)<input class="ctl" name="alert_webhook" value="' + esc(s.alert_webhook) + '" placeholder="https://discord.com/api/webhooks/…"></label><label style="flex:1">Alert email<input class="ctl" name="alert_email" type="email" value="' + esc(s.alert_email) + '" placeholder="defaults to report email"></label></div>' +
+        '<div class="inline"><label>Alert when hourly visitors are ×<input class="ctl" name="alert_multiplier" type="number" min="1.5" step="0.5" value="' + esc(s.alert_multiplier) + '" style="width:90px"></label><label>the usual, and at least<input class="ctl" name="alert_min_visitors" type="number" min="1" value="' + esc(s.alert_min_visitors) + '" style="width:90px"></label><span class="muted" style="padding-bottom:8px">visitors</span></div>' +
+        '<div class="row-flex"><button class="btn primary">Save</button><button type="button" class="btn" id="te">Send test email</button><button type="button" class="btn" id="ta">Test webhook</button><button type="button" class="btn" id="sr">Send report now</button>' + (S.site ? '<a class="btn" target="_blank" href="/api/sites/' + esc(S.site) + '/report-preview">Preview report</a>' : '') + '</div></form>';
+      var f = document.getElementById('nf');
+      f.onsubmit = function (e) {
+        e.preventDefault();
+        api('/api/settings', { method: 'PUT', body: { report_enabled: f.report_enabled.checked ? '1' : '0', report_email: f.report_email.value, email_from: f.email_from.value, alerts_enabled: f.alerts_enabled.checked ? '1' : '0', alert_webhook: f.alert_webhook.value, alert_email: f.alert_email.value, alert_multiplier: f.alert_multiplier.value, alert_min_visitors: f.alert_min_visitors.value } })
+          .then(function () { toast('Saved'); }, function (x) { toast(x.message); });
+      };
+      document.getElementById('te').onclick = function () { api('/api/settings/test-email', { method: 'POST' }).then(function () { toast('Test email sent'); }, function (x) { toast(x.message); }); };
+      document.getElementById('ta').onclick = function () { api('/api/settings/test-alert', { method: 'POST' }).then(function () { toast('Webhook works'); }, function (x) { toast(x.message); }); };
+      document.getElementById('sr').onclick = function () { api('/api/settings/send-report', { method: 'POST' }).then(function (r) { toast('Report sent for ' + r.sent.length + ' site(s)'); }, function (x) { toast(x.message); }); };
+      var data = document.getElementById('data');
+      data.innerHTML = '<form class="form" id="df"><div class="inline"><label>Keep raw data for<select class="ctl" name="retention_days">' + [[90, '90 days'], [180, '6 months'], [395, '13 months'], [730, '2 years'], [1825, '5 years']].map(function (o) { return '<option value="' + o[0] + '"' + (String(o[0]) === s.retention_days ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label><button class="btn">Save</button></div><div class="note">Older visits, events and crawler hits are deleted every night. Use Export to keep a CSV copy.</div></form>';
+      document.getElementById('df').onsubmit = function (e) { e.preventDefault(); api('/api/settings', { method: 'PUT', body: { retention_days: e.target.retention_days.value } }).then(function () { toast('Saved'); }); };
+    });
+  }
+
+  function loadKeys() {
+    api('/api/keys').then(function (keys) {
+      var box = document.getElementById('keys'); if (!box) return;
+      box.innerHTML = (keys.length ? '<table class="t"><tr><th>Name</th><th>Key</th><th>Last used</th><th></th></tr>' + keys.map(function (k) { return '<tr><td>' + esc(k.name) + '</td><td><code>' + esc(k.prefix) + '…</code></td><td>' + (k.last_used ? ago(k.last_used) + ' ago' : 'never') + '</td><td class="r-al"><button class="btn sm danger" data-k="' + k.id + '">Revoke</button></td></tr>'; }).join('') + '</table>' : '<div class="note">Use API keys to read your stats from scripts or other apps: <code>Authorization: Bearer tally_…</code></div>') +
+        '<form class="inline" id="kf" style="margin-top:10px"><input class="ctl" name="name" placeholder="Key name, e.g. Weekly script"><button class="btn">Create key</button></form><div id="newkey"></div>';
+      box.onclick = function (e) { var id = e.target.getAttribute('data-k'); if (id && confirm('Revoke this key?')) api('/api/keys/' + id, { method: 'DELETE' }).then(loadKeys); };
+      document.getElementById('kf').onsubmit = function (e) {
+        e.preventDefault();
+        api('/api/keys', { method: 'POST', body: { name: e.target.name.value } }).then(function (r) {
+          loadKeys();
+          setTimeout(function () { var nk = document.getElementById('newkey'); if (nk) nk.innerHTML = '<p class="note">Copy it now, it won\'t be shown again:</p><div class="code" data-copy="' + esc(r.key) + '">' + esc(r.key) + '<button class="btn sm" type="button" onclick="__tallyCopy(this)">Copy</button></div><p class="note">Example: <code>curl -H "Authorization: Bearer ' + esc(r.key) + '" "' + location.origin + '/api/v1/stats/overview?site=' + esc(S.site || 'yoursite') + '&amp;period=7d"</code></p>'; }, 150);
+        });
+      };
+    });
+  }
+
+  addEventListener('resize', function () { if (S.tab === 'overview') drawMain(); });
+  boot();
+})();
