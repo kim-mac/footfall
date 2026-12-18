@@ -13,8 +13,9 @@ You get Plausible/Umami-level analytics plus things they don't have, like **AI c
 | **Traffic** | Unique visitors, visits, pageviews, views per visit, bounce rate, visit duration, compared with the previous period |
 | **Acquisition** | Sources (X, Google, ChatGPT, Perplexity, Claude, Gemini, Reddit, HN and 30+ more), referrers, UTM campaigns, medium, content, term |
 | **Content** | Top, entry and exit pages, time on page, scroll depth |
-| **Audience** | Countries, regions, cities, devices, browsers, OS, screen sizes, languages, new vs returning (opt-in) |
+| **Audience** | Countries, regions, cities, devices, browsers, OS, screen sizes, languages, new vs returning (opt-in), how soon people come back, visits per visitor |
 | **Filters** | Click any row to filter the whole dashboard, e.g. "visitors from X on mobile who viewed /pdf/*" |
+| **Tool usage** | Per page: visitors, how many actually used it, usage rate, times used, average and total time. Per tool (from the `tool` event property) |
 | **Conversions** | Custom events with properties, goals with conversion rates, multi-step funnels with drop-off |
 | **Journeys** | Most common paths, and where visitors came from and went next around any page |
 | **Auto events** | Outbound link clicks, file downloads, 404s, JavaScript errors, with no code needed |
@@ -136,6 +137,7 @@ curl -H "Authorization: Bearer tally_…" \
 | `GET /api/v1/stats/overview` | `compare=false` |
 | `GET /api/v1/stats/breakdown` | `dim=source\|ref\|campaign\|medium\|page\|entry\|exit\|country\|region\|city\|device\|browser\|os\|screen\|lang\|returning`, `limit`, `offset`, `search` |
 | `GET /api/v1/stats/events` · `props?name=` · `goals` · `funnels` · `funnel?id=` | |
+| `GET /api/v1/stats/tools` | `by=page\|tool` (usage per page, or per `tool` event property) |
 | `GET /api/v1/stats/journeys` | `from=/page` |
 | `GET /api/v1/stats/vitals` · `crawlers` · `retention` · `realtime` | |
 | `GET /api/v1/stats/export` | `kind=sessions\|pageviews\|events` (CSV) |

@@ -346,6 +346,41 @@ export async function journeys(db, site, P, filters, fromPath) {
   return { sessions, paths: top(paths, 25), ...(fromPath ? { from: fromPath, next: top(next, 15), previous: top(prev, 15) } : {}) };
 }
 
+// ---------------- tool usage (which pages / tools people actually use) ----------------
+// "Used" = any interaction event (custom events + downloads) fired on that page.
+const NOT_USAGE = "('JS Error','404','Outbound Link')";
+export async function tools(db, site, P, filters, by = 'page', limit = 15) {
+  limit = Math.min(Math.max(1, limit | 0), 200);
+  const fe = filterSql(filters, 'event');
+  const vid = 'COALESCE(s.uid, s.visitor)';
+  const base = `FROM events e JOIN sessions s ON s.id = e.session_id WHERE e.site_id = ? AND e.ts >= ? AND e.ts < ?${fe.sql}`;
+  const args = [site.id, P.from, P.to, ...fe.params];
+  if (by === 'tool') {
+    // group by the `tool` property sent with events, e.g. tally('convert_done', { tool: 'png-to-jpg' })
+    const rows = await all(db,
+      `SELECT json_extract(e.props, '$.tool') AS name, COUNT(*) AS uses, COUNT(DISTINCT ${vid}) AS users, COUNT(DISTINCT e.path) AS pages
+       ${base} AND e.type = 'event' AND e.name NOT IN ${NOT_USAGE} AND json_extract(e.props, '$.tool') IS NOT NULL
+       GROUP BY name ORDER BY users DESC, uses DESC LIMIT ${limit}`, args);
+    return { by, results: rows.map((r) => ({ ...r, uses_per_user: r.users ? Math.round((r.uses / r.users) * 10) / 10 : 0 })) };
+  }
+  const [pv, used] = await Promise.all([
+    all(db, `SELECT e.path AS name, COUNT(*) AS views, COUNT(DISTINCT ${vid}) AS visitors, AVG(NULLIF(e.duration_ms, 0)) AS avg_ms, SUM(COALESCE(e.duration_ms, 0)) AS total_ms
+             ${base} AND e.type = 'pageview' GROUP BY e.path`, args),
+    all(db, `SELECT e.path AS name, COUNT(*) AS uses, COUNT(DISTINCT ${vid}) AS users
+             ${base} AND e.type = 'event' AND e.name NOT IN ${NOT_USAGE} GROUP BY e.path`, args),
+  ]);
+  const um = Object.fromEntries(used.map((u) => [u.name, u]));
+  const rows = pv.map((r) => {
+    const u = um[r.name] || { uses: 0, users: 0 };
+    return {
+      name: r.name, visitors: r.visitors, views: r.views, users: u.users, uses: u.uses,
+      conversion_rate: pct(u.users, r.visitors), avg_time: Math.round((r.avg_ms || 0) / 1000), total_time: Math.round((r.total_ms || 0) / 1000),
+    };
+  });
+  rows.sort((a, b) => b.users - a.users || b.visitors - a.visitors);
+  return { by, results: rows.slice(0, limit) };
+}
+
 // ---------------- web vitals ----------------
 const THRESH = { lcp: [2500, 4000], inp: [200, 500], cls: [0.1, 0.25], fcp: [1800, 3000], ttfb: [800, 1800] };
 function p75(arr) {
@@ -415,11 +450,16 @@ export async function retention(db, site, P, filters) {
   const fs = filterSql(filters);
   const base = `FROM sessions s WHERE s.site_id = ? AND s.start_ts >= ? AND s.start_ts < ?${fs.sql}`;
   const args = [site.id, P.from, P.to, ...fs.params];
-  const [split, loyalty, ser, tracked] = await Promise.all([
+  const [split, loyalty, ser, tracked, gaps] = await Promise.all([
     all(db, `SELECT s.is_returning AS r, COUNT(DISTINCT COALESCE(s.uid, s.visitor)) AS visitors, COUNT(*) AS visits, AVG(s.duration_ms) AS dur, AVG(s.pageviews) AS ppv ${base} GROUP BY s.is_returning`, args),
     all(db, `SELECT n, COUNT(*) AS visitors FROM (SELECT s.uid, COUNT(*) AS n ${base} AND s.uid IS NOT NULL GROUP BY s.uid) GROUP BY n ORDER BY n`, args),
     all(db, `SELECT ${bucketExpr(P.bucket, 's.start_ts', P.off)} AS t, SUM(s.is_returning) AS ret, COUNT(*) AS visits ${base} GROUP BY t`, args),
     first(db, `SELECT COUNT(*) AS n ${base} AND s.uid IS NOT NULL`, args),
+    // time since the same visitor's previous visit, for returning visits in range
+    all(db, `SELECT CASE WHEN gap < 86400000 THEN 'Same day' WHEN gap < 7 * 86400000 THEN '1–7 days' WHEN gap < 30 * 86400000 THEN '7–30 days' ELSE '30+ days' END AS name, COUNT(*) AS visits
+             FROM (SELECT s.start_ts - (SELECT MAX(p.start_ts) FROM sessions p WHERE p.site_id = s.site_id AND p.uid = s.uid AND p.start_ts < s.start_ts) AS gap
+                   ${base} AND s.uid IS NOT NULL AND s.is_returning = 1)
+             WHERE gap IS NOT NULL GROUP BY name`, args),
   ]);
   const get = (r) => split.find((x) => x.r === r) || { visitors: 0, visits: 0, dur: 0, ppv: 0 };
   const nw = get(0), rt = get(1);
@@ -433,6 +473,7 @@ export async function retention(db, site, P, filters) {
     returning: { visitors: rt.visitors, visits: rt.visits, avg_duration: Math.round((rt.dur || 0) / 1000), views_per_visit: Math.round((rt.ppv || 0) * 10) / 10 },
     returning_visit_share: pct(rt.visits, nw.visits + rt.visits),
     visits_per_visitor: Object.entries(buckets).map(([name, visitors]) => ({ name, visitors })),
+    came_back_after: ['Same day', '1–7 days', '7–30 days', '30+ days'].map((name) => ({ name, visits: (gaps.find((g) => g.name === name) || {}).visits || 0 })),
     series: bucketKeys(P.bucket, P.from, P.to, P.off).map((t) => ({ t, returning: sm[t]?.ret || 0, visits: sm[t]?.visits || 0, share: pct(sm[t]?.ret || 0, sm[t]?.visits || 0) })),
   };
 }
@@ -493,6 +534,7 @@ export async function statsRoute(name, url, env, site) {
       case 'goals': return json(await goals(db, site, P, filters));
       case 'funnel': return json(await funnel(db, site, P, filters, +sp.get('id')));
       case 'journeys': return json(await journeys(db, site, P, filters, sp.get('from') || ''));
+      case 'tools': return json(await tools(db, site, P, filters, sp.get('by') === 'tool' ? 'tool' : 'page', +sp.get('limit') || 15));
       case 'vitals': return json(await vitals(db, site, P, filters));
       case 'crawlers': return json(await crawlers(db, site, P));
       case 'retention': return json(await retention(db, site, P, filters));

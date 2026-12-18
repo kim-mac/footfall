@@ -336,14 +336,25 @@
         '<div class="grid">' + PANELS.map(panelHtml).join('') +
         '<div class="card panel" id="p-events"><div class="panel-head"><div class="ptabs"><a class="on">Custom events</a></div></div><div class="pbody"><div class="empty">Loading…</div></div></div>' +
         '<div class="card panel" id="p-goals"><div class="panel-head"><div class="ptabs"><a class="on" id="goalsTab">Goal conversions</a></div></div><div class="pbody"><div class="empty">Loading…</div></div></div>' +
-        '</div>';
+        '</div>' +
+        '<div class="card panel" id="p-tools" style="margin-top:12px"><div class="panel-head"><div class="ptabs"><a data-tb="page" class="' + (S.toolsBy === 'tool' ? '' : 'on') + '">Tool usage by page</a><a data-tb="tool" class="' + (S.toolsBy === 'tool' ? 'on' : '') + '">By tool</a></div><span class="note">Used = did something on the page (converted, downloaded, any custom event)</span></div><div class="pbody"><div class="empty">Loading…</div></div></div>' +
+        '<div class="card panel" id="p-ret" style="margin-top:12px"><div class="panel-head"><b>New vs returning visitors</b><span class="note" id="retNote"></span></div><div class="pbody"><div class="empty">Loading…</div></div></div>';
       view.querySelector('.grid').addEventListener('click', function (e) {
         var t = e.target;
         if (t.getAttribute('data-p')) { S.ptab[t.getAttribute('data-p')] = t.getAttribute('data-t'); Array.prototype.forEach.call(t.parentNode.children, function (a) { a.classList.toggle('on', a === t); }); loadPanel(PANELS.filter(function (p) { return p.id === t.getAttribute('data-p'); })[0], isCurrent); }
         if (t.getAttribute('data-more')) { var pid = t.getAttribute('data-more'); var pp = PANELS.filter(function (p) { return p.id === pid; })[0]; openDetails(S.ptab[pid] || pp.tabs[0][0]); }
       });
       bindRows(view.querySelector('.grid'));
+      bindRows(document.getElementById('p-tools'));
+      document.querySelector('#p-tools .ptabs').onclick = function (e) {
+        var by = e.target.getAttribute('data-tb'); if (!by) return;
+        S.toolsBy = by;
+        Array.prototype.forEach.call(e.currentTarget.children, function (a) { a.classList.toggle('on', a === e.target); });
+        loadTools(isCurrent);
+      };
     }
+    loadTools(isCurrent);
+    loadReturning(isCurrent);
     stats('overview', { compare: S.compare ? 'true' : 'false' }).then(function (d) {
       if (!isCurrent()) return;
       S.data.overview = d;
@@ -362,6 +373,58 @@
       if (!r.goals.length) { body.innerHTML = '<div class="empty">No goals yet.' + (isAdmin() ? ' <a href="#" id="mkgoal">Add a goal</a>' : '') + '</div>'; var mk = document.getElementById('mkgoal'); if (mk) mk.onclick = function (e) { e.preventDefault(); S.tab = 'goals'; markTab(); render(); }; return; }
       body.innerHTML = listRows(r.goals, { metric: 'visitors', h1: 'Uniques', metric2: 'conversion_rate', h2: 'CR', fmt2: function (v) { return v + '%'; }, label: function (g) { return esc(g.name); } });
     });
+  }
+
+  function loadTools(isCurrent) {
+    var body = document.querySelector('#p-tools .pbody'); if (!body) return;
+    var by = S.toolsBy === 'tool' ? 'tool' : 'page';
+    stats('tools', { by: by, limit: 15 }).then(function (r) {
+      if (!isCurrent()) return;
+      var rows = r.results;
+      if (!rows.length) {
+        body.innerHTML = '<div class="empty">' + (by === 'tool' ? 'No events with a <code>tool</code> property yet. Send them like <code>tally(\'convert_done\', { tool: \'png-to-jpg\' })</code>' : 'No data for this period') + '</div>';
+        return;
+      }
+      if (by === 'tool') {
+        var mx = Math.max.apply(null, rows.map(function (x) { return x.users; }).concat([1]));
+        body.innerHTML = '<table class="t"><tr><th>Tool</th><th class="r-al">People who used it</th><th class="r-al">Times used</th><th class="r-al">Uses per person</th><th class="r-al">Pages</th></tr>' +
+          rows.map(function (x) { return '<tr><td><div class="row-flex" style="flex-wrap:nowrap"><span style="display:inline-block;height:6px;border-radius:3px;background:var(--accent);width:' + Math.max(4, Math.round((x.users / mx) * 60)) + 'px"></span>' + esc(x.name) + '</div></td><td class="r-al"><b>' + fmt(x.users) + '</b></td><td class="r-al">' + fmt(x.uses) + '</td><td class="r-al">' + x.uses_per_user + '</td><td class="r-al">' + x.pages + '</td></tr>'; }).join('') + '</table>';
+        return;
+      }
+      body.innerHTML = '<table class="t"><tr><th>Page</th><th class="r-al">Visitors</th><th class="r-al">Used it</th><th class="r-al">Usage rate</th><th class="r-al">Times used</th><th class="r-al">Avg time</th><th class="r-al">Total time</th></tr>' +
+        rows.map(function (x) {
+          var cr = x.conversion_rate;
+          return '<tr class="r" data-dim="page" data-v="' + esc(x.name) + '" style="display:table-row"><td>' + esc(x.name) + '</td><td class="r-al">' + fmt(x.visitors) + '</td><td class="r-al"><b>' + fmt(x.users) + '</b></td>' +
+            '<td class="r-al"><span class="row-flex" style="justify-content:flex-end;flex-wrap:nowrap"><span style="width:48px;height:6px;border-radius:3px;background:var(--line);overflow:hidden;display:inline-block"><span style="display:block;height:6px;width:' + Math.min(100, cr) + '%;background:var(--accent)"></span></span>' + cr + '%</span></td>' +
+            '<td class="r-al">' + fmt(x.uses) + '</td><td class="r-al">' + dur(x.avg_time) + '</td><td class="r-al">' + dur(x.total_time) + '</td></tr>';
+        }).join('') + '</table>';
+    }).catch(function (e) { body.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+  }
+
+  function loadReturning(isCurrent) {
+    var body = document.querySelector('#p-ret .pbody'); if (!body) return;
+    stats('retention').then(function (r) {
+      if (!isCurrent()) return;
+      if (!r.tracked_visits) {
+        body.innerHTML = '<div class="empty">' + (r.enabled ? 'Returning-visitor tracking is on. Data appears as people visit with the updated snippet (<code>data-returning="true"</code>).'
+          : 'Returning visitors are off for this site. ' + (isAdmin() ? '<a href="#" id="goRet">Turn it on in Settings</a> and add <code>data-returning="true"</code> to the script tag.' : '')) + '</div>';
+        var g = document.getElementById('goRet'); if (g) g.onclick = function (e) { e.preventDefault(); S.tab = 'settings'; markTab(); render(); };
+        return;
+      }
+      document.getElementById('retNote').textContent = r.enabled ? '' : 'Tracking is off now; showing earlier data';
+      var tot = r.new.visitors + r.returning.visitors;
+      body.innerHTML =
+        '<div class="stat-row" style="margin-bottom:8px">' +
+        '<div class="stat" style="padding:6px 8px"><div class="l">Returning visits</div><div class="v">' + r.returning_visit_share + '%</div><div class="s">of all visits</div></div>' +
+        '<div class="stat" style="padding:6px 8px"><div class="l">Returning visitors</div><div class="v">' + fmt(r.returning.visitors) + '</div><div class="s">' + (tot ? Math.round((r.returning.visitors / tot) * 100) : 0) + '% of visitors</div></div>' +
+        '<div class="stat" style="padding:6px 8px"><div class="l">New visitors</div><div class="v">' + fmt(r.new.visitors) + '</div><div class="s">first visit in this browser</div></div>' +
+        '<div class="stat" style="padding:6px 8px"><div class="l">Visit duration</div><div class="v" style="font-size:18px;padding-top:6px">' + dur(r.returning.avg_duration) + ' <span class="muted" style="font-weight:500">vs ' + dur(r.new.avg_duration) + '</span></div><div class="s">returning vs new</div></div>' +
+        '<div class="stat" style="padding:6px 8px"><div class="l">Pages per visit</div><div class="v" style="font-size:18px;padding-top:6px">' + r.returning.views_per_visit + ' <span class="muted" style="font-weight:500">vs ' + r.new.views_per_visit + '</span></div><div class="s">returning vs new</div></div>' +
+        '</div><div class="grid">' +
+        '<div><div class="section-title" style="margin:4px 0 6px;font-size:13px">Came back after</div>' + listRows(r.came_back_after, { metric: 'visits', h1: 'Visits' }) + '</div>' +
+        '<div><div class="section-title" style="margin:4px 0 6px;font-size:13px">Visits per visitor</div>' + listRows(r.visits_per_visitor.map(function (x) { return { name: x.name + (x.name === '1' ? ' visit' : ' visits'), visitors: x.visitors }; }), { metric: 'visitors', h1: 'Visitors' }) + '</div>' +
+        '</div>';
+    }).catch(function (e) { body.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
   }
 
   var METRICS = [
