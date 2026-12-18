@@ -1,7 +1,7 @@
 {
-  "name": "tally-analytics",
+  "name": "footfall-analytics",
   "version": "1.0.0",
-  "description": "Client + server helpers for Tally, cookieless self-hosted web analytics",
+  "description": "Client + server helpers for Footfall, cookieless self-hosted web analytics",
   "license": "MIT",
   "type": "module",
   "main": "./index.js",

@@ -1,23 +1,23 @@
-// tally-analytics: browser helpers. Loads the tracker script from your Tally instance.
+// footfall-analytics: browser helpers. Loads the tracker script from your Footfall instance.
 
 let loaded = false;
 
 function queue() {
   if (typeof window === 'undefined') return null;
-  if (!window.tally) {
+  if (!window.footfall) {
     const stub = function () { (stub.q = stub.q || []).push(arguments); };
-    window.tally = stub;
+    window.footfall = stub;
   }
-  return window.tally;
+  return window.footfall;
 }
 
 /**
- * Load Tally on the page. Safe to call more than once and during SSR (no-op on the server).
+ * Load Footfall on the page. Safe to call more than once and during SSR (no-op on the server).
  * @param {{ host: string, site: string, returning?: boolean, auto?: string | false, hash?: boolean, dev?: boolean }} opts
  */
 export function init(opts) {
   if (typeof document === 'undefined' || loaded) return;
-  if (!opts || !opts.host || !opts.site) throw new Error('tally-analytics: init({ host, site }) is required');
+  if (!opts || !opts.host || !opts.site) throw new Error('footfall-analytics: init({ host, site }) is required');
   loaded = true;
   queue();
   const s = document.createElement('script');
@@ -41,15 +41,15 @@ export function track(name, props) {
 /** Manually record a pageview (only needed for unusual routers; SPA navigation is tracked automatically). */
 export function pageview() {
   if (typeof window === 'undefined') return;
-  if (window.tally && window.tally.pageview) window.tally.pageview();
+  if (window.footfall && window.footfall.pageview) window.footfall.pageview();
 }
 
 /** Stop tracking this browser (e.g. your own visits). */
 export function optOut() {
-  try { localStorage.setItem('tally_ignore', '1'); } catch {}
+  try { localStorage.setItem('footfall_ignore', '1'); } catch {}
 }
 export function optIn() {
-  try { localStorage.removeItem('tally_ignore'); } catch {}
+  try { localStorage.removeItem('footfall_ignore'); } catch {}
 }
 
 /**

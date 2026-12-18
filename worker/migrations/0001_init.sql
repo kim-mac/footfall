@@ -1,4 +1,4 @@
--- Tally schema v2
+-- Footfall schema v2
 
 CREATE TABLE IF NOT EXISTS sites (
   id              TEXT PRIMARY KEY,               -- short id used in the snippet, e.g. "filekit"

@@ -1,9 +1,9 @@
-// React / Next.js: render <Tally host="…" site="…" /> once, e.g. in your root layout.
+// React / Next.js: render <Footfall host="…" site="…" /> once, e.g. in your root layout.
 'use client';
 import { useEffect } from 'react';
 import { init } from './index.js';
 
-export function Tally(props) {
+export function Footfall(props) {
   useEffect(() => {
     init(props);
     // init is idempotent; props are read once on mount

@@ -1,10 +1,10 @@
-# Tally
+# Footfall
 
 **Cookieless, self-hosted web analytics on Cloudflare.** One Worker, one D1 database, a 2.6 KB script, and it runs on Cloudflare's free tier.
 
 You get Plausible/Umami-level analytics plus things they don't have, like **AI crawler tracking**: see when ChatGPT, Claude or Perplexity fetch your pages.
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/kim-mac/tally/tree/main/worker)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/kim-mac/footfall/tree/main/worker)
 
 ## Features
 
@@ -31,7 +31,7 @@ You get Plausible/Umami-level analytics plus things they don't have, like **AI c
 **One command** (recommended):
 
 ```bash
-npx create-tally
+npx create-footfall
 ```
 
 It asks for a folder, your first domain and a dashboard password, then creates the D1 database, runs migrations, deploys the Worker, saves the secrets and adds your site. It prints your dashboard URL and the snippet to paste.
@@ -42,7 +42,7 @@ It asks for a folder, your first domain and a dashboard password, then creates t
 
 ```bash
 cd worker && npm install
-npx wrangler d1 create tally        # paste the id into wrangler.toml
+npx wrangler d1 create footfall        # paste the id into wrangler.toml
 npm run deploy                      # builds, migrates, deploys
 npx wrangler secret put DASHBOARD_PASSWORD
 npx wrangler secret put SESSION_SECRET   # any long random string
@@ -53,38 +53,38 @@ npx wrangler secret put SESSION_SECRET   # any long random string
 **Script tag** (any site: HTML, WordPress, Webflow, Framer…):
 
 ```html
-<script defer src="https://tally.you.workers.dev/t.js" data-site="mysite"></script>
+<script defer src="https://footfall.you.workers.dev/t.js" data-site="mysite"></script>
 ```
 
 **npm** (React, Next.js, Vue, Svelte…):
 
 ```bash
-npm i tally-analytics
+npm i footfall-analytics
 ```
 
 ```tsx
 // Next.js app/layout.tsx (or any React root)
-import { Tally } from 'tally-analytics/react';
-<Tally host="https://tally.you.workers.dev" site="mysite" />
+import { Footfall } from 'footfall-analytics/react';
+<Footfall host="https://footfall.you.workers.dev" site="mysite" />
 
 // anywhere
-import { track } from 'tally-analytics';
+import { track } from 'footfall-analytics';
 track('convert_done', { tool: 'png-to-jpg' });
 ```
 
 Typed events:
 
 ```ts
-import { createTracker } from 'tally-analytics';
-export const tally = createTracker<{ convert_done: { tool: string }; signup: undefined }>();
-tally.track('convert_done', { tool: 'png-to-jpg' }); // autocompleted + type-checked
+import { createTracker } from 'footfall-analytics';
+export const footfall = createTracker<{ convert_done: { tool: string }; signup: undefined }>();
+footfall.track('convert_done', { tool: 'png-to-jpg' }); // autocompleted + type-checked
 ```
 
-**No-code events:** `<button data-tally="signup_click" data-tally-plan="pro">` sends `signup_click` with `{ plan: "pro" }`.
+**No-code events:** `<button data-footfall="signup_click" data-footfall-plan="pro">` sends `signup_click` with `{ plan: "pro" }`.
 
-**Script options:** `data-returning="true"` (returning visitors, enable it for the site too), `data-auto="outbound,downloads"` or `"false"`, `data-hash="true"` (hash routers), `data-api="https://…"` (custom endpoint), `data-dev="true"` (track localhost). Mark 404 pages with any element carrying `data-tally-404`.
+**Script options:** `data-returning="true"` (returning visitors, enable it for the site too), `data-auto="outbound,downloads"` or `"false"`, `data-hash="true"` (hash routers), `data-api="https://…"` (custom endpoint), `data-dev="true"` (track localhost). Mark 404 pages with any element carrying `data-footfall-404`.
 
-**Exclude yourself:** open your site once with `#tally-ignore` at the end of the URL.
+**Exclude yourself:** open your site once with `#footfall-ignore` at the end of the URL.
 
 ## AI crawler tracking
 
@@ -92,13 +92,13 @@ Bots don't run JavaScript, so your server forwards bot visits in the background.
 
 ```js
 // Cloudflare Pages: functions/_middleware.js
-import { tallyCrawlers } from 'tally-analytics/server';
-export const onRequest = tallyCrawlers({ host: 'https://tally.you.workers.dev', site: 'mysite', key: 'tk_ingest_…' });
+import { footfallCrawlers } from 'footfall-analytics/server';
+export const onRequest = footfallCrawlers({ host: 'https://footfall.you.workers.dev', site: 'mysite', key: 'ff_ingest_…' });
 ```
 
 ```js
 // Next.js middleware.ts
-import { trackCrawler } from 'tally-analytics/server';
+import { trackCrawler } from 'footfall-analytics/server';
 export function middleware(req, event) {
   const p = trackCrawler(req, { host, site, key });
   if (p) event.waitUntil(p);
@@ -107,7 +107,7 @@ export function middleware(req, event) {
 
 ```js
 // Express
-import { expressCrawlers } from 'tally-analytics/server';
+import { expressCrawlers } from 'footfall-analytics/server';
 app.use(expressCrawlers({ host, site, key }));
 ```
 
@@ -127,8 +127,8 @@ Spike alerts can also go to a Discord or Slack webhook with no email setup. Cron
 Create a key in Settings → API keys.
 
 ```bash
-curl -H "Authorization: Bearer tally_…" \
-  "https://tally.you.workers.dev/api/v1/stats/overview?site=mysite&period=30d"
+curl -H "Authorization: Bearer footfall_…" \
+  "https://footfall.you.workers.dev/api/v1/stats/overview?site=mysite&period=30d"
 ```
 
 | Endpoint | Params |
@@ -158,9 +158,9 @@ D1's free tier gives 5 GB and 5M reads/day. Each pageview is one row in `events`
 ## Repo layout
 
 ```
-worker/                  the Tally server (Cloudflare Worker + D1 + dashboard)
-packages/tally-analytics npm package: browser + React + server crawler helpers
-packages/create-tally    `npx create-tally` installer
+worker/                  the Footfall server (Cloudflare Worker + D1 + dashboard)
+packages/footfall-analytics npm package: browser + React + server crawler helpers
+packages/create-footfall    `npx create-footfall` installer
 ```
 
 Local dev: `cd worker && npm i && npm run db:migrate:local && npm run db:seed:local && npm run dev`, then sign in with the password from `.dev.vars`.

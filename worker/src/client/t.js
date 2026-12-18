@@ -1,9 +1,9 @@
-/*! Tally tracker — cookieless web analytics. MIT. */
+/*! Footfall tracker — cookieless web analytics. MIT. */
 (function () {
   'use strict';
   var script = document.currentScript;
-  if (!script || window.__tally) return;
-  window.__tally = true;
+  if (!script || window.__footfall) return;
+  window.__footfall = true;
 
   var site = script.getAttribute('data-site');
   var endpoint = (script.getAttribute('data-api') || new URL(script.src).origin) + '/api/event';
@@ -15,11 +15,11 @@
 
   // ---------- opt-out ----------
   try {
-    if (location.hash === '#tally-ignore') localStorage.setItem('tally_ignore', '1');
-    if (location.hash === '#tally-unignore') localStorage.removeItem('tally_ignore');
+    if (location.hash === '#footfall-ignore') localStorage.setItem('footfall_ignore', '1');
+    if (location.hash === '#footfall-unignore') localStorage.removeItem('footfall_ignore');
   } catch (e) {}
   function disabled() {
-    try { if (localStorage.getItem('tally_ignore')) return true; } catch (e) {}
+    try { if (localStorage.getItem('footfall_ignore')) return true; } catch (e) {}
     return (
       navigator.webdriver ||
       window.__nightmare || window.callPhantom || window._phantom ||
@@ -36,7 +36,7 @@
 
   var uid = null;
   if (returning) {
-    try { uid = localStorage.getItem('tally_uid'); if (!uid) { uid = rid() + rid(); localStorage.setItem('tally_uid', uid); } } catch (e) {}
+    try { uid = localStorage.getItem('footfall_uid'); if (!uid) { uid = rid() + rid(); localStorage.setItem('footfall_uid', uid); } } catch (e) {}
   }
 
   function currentPath() {
@@ -139,15 +139,15 @@
   function has(k) { return auto.indexOf(k) !== -1; }
   function check404() {
     if (!has('404')) return;
-    if (document.querySelector('[data-tally-404]') || document.querySelector('meta[name="tally-404"]')) track('404', { path: currentPath() });
+    if (document.querySelector('[data-footfall-404]') || document.querySelector('meta[name="footfall-404"]')) track('404', { path: currentPath() });
   }
   document.addEventListener('click', function (e) {
     var t = e.target;
-    var tagged = t && t.closest && t.closest('[data-tally]');
+    var tagged = t && t.closest && t.closest('[data-footfall]');
     if (tagged) {
       var props = {};
-      Array.prototype.forEach.call(tagged.attributes, function (a) { if (a.name.indexOf('data-tally-') === 0 && a.name !== 'data-tally-404') props[a.name.slice(11)] = a.value; });
-      track(tagged.getAttribute('data-tally'), Object.keys(props).length ? props : null);
+      Array.prototype.forEach.call(tagged.attributes, function (a) { if (a.name.indexOf('data-footfall-') === 0 && a.name !== 'data-footfall-404') props[a.name.slice(11)] = a.value; });
+      track(tagged.getAttribute('data-footfall'), Object.keys(props).length ? props : null);
     }
     var a = t && t.closest && t.closest('a[href]');
     if (!a) return;
@@ -185,14 +185,14 @@
   if (hashMode) addEventListener('hashchange', function () { pageview(); });
 
   // ---------- public API ----------
-  var queue = (window.tally && window.tally.q) || [];
-  window.tally = function (name, props) { track(name, props); };
-  window.tally.pageview = function () { pageview(true); };
-  window.tally.track = track;
+  var queue = (window.footfall && window.footfall.q) || [];
+  window.footfall = function (name, props) { track(name, props); };
+  window.footfall.pageview = function () { pageview(true); };
+  window.footfall.track = track;
 
   function start() {
     pageview(true);
-    queue.forEach(function (args) { window.tally.apply(null, args); });
+    queue.forEach(function (args) { window.footfall.apply(null, args); });
   }
   if (document.visibilityState === 'prerender') document.addEventListener('visibilitychange', start, { once: true });
   else start();

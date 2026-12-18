@@ -1,7 +1,7 @@
-/* Tally dashboard */
+/* Footfall dashboard */
 (function () {
   'use strict';
-  var SHARE = window.TALLY_SHARE || null;
+  var SHARE = window.FOOTFALL_SHARE || null;
   var $app = document.getElementById('app');
 
   // ---------------- utils ----------------
@@ -22,7 +22,7 @@
   }
   function toast(msg) { var t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(function () { t.remove(); }, 2600); }
   function copy(text) { (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () { toast('Copied'); }, function () { prompt('Copy this:', text); }); }
-  window.__tallyCopy = function (btn) { copy(btn.parentNode.getAttribute('data-copy')); };
+  window.__footfallCopy = function (btn) { copy(btn.parentNode.getAttribute('data-copy')); };
 
   var LOGO = '<svg viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="var(--accent)"/><path d="M8 22V16M13 22V10M18 22V13M23 22V7" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>';
   var DIM_LABELS = { source: 'Source', ref: 'Referrer', referrer: 'Referrer URL', utm_source: 'UTM source', medium: 'UTM medium', campaign: 'Campaign', content: 'UTM content', term: 'UTM term', country: 'Country', region: 'Region', city: 'City', device: 'Device', browser: 'Browser', os: 'OS', screen: 'Screen', lang: 'Language', entry: 'Entry page', exit: 'Exit page', page: 'Page', event: 'Event', returning: 'Visitor type' };
@@ -37,7 +37,7 @@
     filters: [], ptab: {}, data: {}, timer: null,
   };
   qs.forEach(function (v, k) { if (k.indexOf('f_') === 0) S.filters.push({ dim: k.slice(2), value: v }); });
-  try { if (S.period === 'lastPeriod') S.period = localStorage.getItem('tally_period') || '7d'; } catch (e) { S.period = '7d'; }
+  try { if (S.period === 'lastPeriod') S.period = localStorage.getItem('footfall_period') || '7d'; } catch (e) { S.period = '7d'; }
 
   function syncUrl() {
     var p = new URLSearchParams();
@@ -75,7 +75,7 @@
   // ---------------- login ----------------
   function showLogin(msg) {
     clearInterval(S.timer);
-    $app.innerHTML = '<div class="login"><form class="card" id="lf"><h1>' + LOGO.replace('<svg', '<svg width="26" height="26"') + 'Tally</h1>' +
+    $app.innerHTML = '<div class="login"><form class="card" id="lf"><h1>' + LOGO.replace('<svg', '<svg width="26" height="26"') + 'Footfall</h1>' +
       '<input class="ctl" type="password" id="pw" placeholder="Dashboard password" autocomplete="current-password" autofocus>' +
       '<button class="btn primary" type="submit">Sign in</button><div class="err" id="le">' + esc(msg || '') + '</div></form></div>';
     document.getElementById('lf').onsubmit = function (e) {
@@ -92,7 +92,7 @@
     api('/api/me').then(function (me) {
       S.me = me;
       if (!me.sites.length && me.role === 'admin') { S.tab = 'settings'; }
-      if (!me.sites.some(function (s) { return s.id === S.site; })) { try { S.site = localStorage.getItem('tally_site'); } catch (e) {} }
+      if (!me.sites.some(function (s) { return s.id === S.site; })) { try { S.site = localStorage.getItem('footfall_site'); } catch (e) {} }
       if (!me.sites.some(function (s) { return s.id === S.site; })) S.site = me.sites[0] ? me.sites[0].id : null;
       shell();
     }).catch(function (e) { if (e.message !== 'auth') $app.innerHTML = '<div class="wrap"><div class="empty">' + esc(e.message) + '</div></div>'; });
@@ -107,7 +107,7 @@
     var tabs = TABS.filter(function (t) { return t[0] !== 'settings' || isAdmin(); });
     $app.innerHTML =
       '<div class="wrap">' +
-      '<div class="top"><div class="brand">' + LOGO + 'Tally</div>' +
+      '<div class="top"><div class="brand">' + LOGO + 'Footfall</div>' +
       (me.sites.length ? '<select class="ctl" id="site">' + siteOpts + '</select>' : '') +
       '<button class="live" id="live" title="Visitors active in the last 5 minutes"><i></i><span id="liveN">0</span> live</button>' +
       '<div class="spacer"></div>' +
@@ -120,17 +120,17 @@
       '<div class="tabs" id="tabs">' + tabs.map(function (t) { return '<button data-tab="' + t[0] + '" class="' + (t[0] === S.tab ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>' +
       '<div class="filters" id="filters"></div>' +
       '<div id="view"></div>' +
-      (SHARE ? '<p class="note" style="margin-top:24px">Shared read-only dashboard · Cookieless analytics by Tally</p>' : '') +
+      (SHARE ? '<p class="note" style="margin-top:24px">Shared read-only dashboard · Cookieless analytics by Footfall</p>' : '') +
       '</div>';
 
     var el = function (id) { return document.getElementById(id); };
-    if (el('site')) el('site').onchange = function (e) { S.site = e.target.value; try { localStorage.setItem('tally_site', S.site); } catch (x) {} S.filters = []; render(); };
+    if (el('site')) el('site').onchange = function (e) { S.site = e.target.value; try { localStorage.setItem('footfall_site', S.site); } catch (x) {} S.filters = []; render(); };
     el('period').onchange = function (e) {
       S.period = e.target.value;
       el('custom').classList.toggle('hidden', S.period !== 'custom');
       if (S.period === 'custom') {
         if (!S.from) { var d = new Date(); S.to = d.toISOString().slice(0, 10); d.setDate(d.getDate() - 13); S.from = d.toISOString().slice(0, 10); el('from').value = S.from; el('to').value = S.to; }
-      } else { try { localStorage.setItem('tally_period', S.period); } catch (x) {} }
+      } else { try { localStorage.setItem('footfall_period', S.period); } catch (x) {} }
       render();
     };
     el('from').onchange = function (e) { S.from = e.target.value; render(); };
@@ -382,7 +382,7 @@
       if (!isCurrent()) return;
       var rows = r.results;
       if (!rows.length) {
-        body.innerHTML = '<div class="empty">' + (by === 'tool' ? 'No events with a <code>tool</code> property yet. Send them like <code>tally(\'convert_done\', { tool: \'png-to-jpg\' })</code>' : 'No data for this period') + '</div>';
+        body.innerHTML = '<div class="empty">' + (by === 'tool' ? 'No events with a <code>tool</code> property yet. Send them like <code>footfall(\'convert_done\', { tool: \'png-to-jpg\' })</code>' : 'No data for this period') + '</div>';
         return;
       }
       if (by === 'tool') {
@@ -683,17 +683,17 @@
       if (!box) return;
       box.innerHTML = list.length ? list.map(function (s) {
         var share = s.share_token ? location.origin + '/share/' + s.share_token : '';
-        var pages = "// functions/_middleware.js  (Cloudflare Pages)\nimport { tallyCrawlers } from 'tally-analytics/server';\nexport const onRequest = tallyCrawlers({\n  host: '" + location.origin + "',\n  site: '" + s.id + "',\n  key: '" + s.ingest_key + "',\n});";
+        var pages = "// functions/_middleware.js  (Cloudflare Pages)\nimport { footfallCrawlers } from 'footfall-analytics/server';\nexport const onRequest = footfallCrawlers({\n  host: '" + location.origin + "',\n  site: '" + s.id + "',\n  key: '" + s.ingest_key + "',\n});";
         return '<div class="card site-card" data-site="' + esc(s.id) + '"><div class="row-flex"><b style="font-size:15px">' + esc(s.name || s.id) + '</b><span class="muted">' + esc(s.domain) + ' · id: ' + esc(s.id) + '</span><div class="spacer"></div><button class="btn sm danger" data-act="delete">Delete</button></div>' +
           '<div class="form" style="margin-top:12px">' +
-          '<label>Tracking script, paste into &lt;head&gt;<div class="code" data-copy="' + esc(snippet(s)) + '">' + esc(snippet(s)) + '<button class="btn sm" type="button" onclick="__tallyCopy(this)">Copy</button></div></label>' +
+          '<label>Tracking script, paste into &lt;head&gt;<div class="code" data-copy="' + esc(snippet(s)) + '">' + esc(snippet(s)) + '<button class="btn sm" type="button" onclick="__footfallCopy(this)">Copy</button></div></label>' +
           '<div class="inline"><label>Timezone<select class="ctl" data-act="tz">' + TZ.map(function (z) { return '<option' + (z === s.timezone ? ' selected' : '') + '>' + esc(z) + '</option>'; }).join('') + '</select></label>' +
           '<label class="switch"><input type="checkbox" data-act="returning"' + (s.track_returning ? ' checked' : '') + '>Track returning visitors</label></div>' +
           '<div class="note">Returning visitors stores a random anonymous ID in the visitor\'s browser (localStorage, no cookie). Turning it on updates the snippet above with <code>data-returning="true"</code>, so update it on your site too. It may need a mention in your privacy policy.</div>' +
           '<div class="inline"><label class="switch"><input type="checkbox" data-act="share"' + (share ? ' checked' : '') + '>Public share link</label>' + (share ? '<button class="btn sm" type="button" data-act="rotate">New link</button>' : '') + '</div>' +
-          (share ? '<div class="code" data-copy="' + esc(share) + '">' + esc(share) + '<button class="btn sm" type="button" onclick="__tallyCopy(this)">Copy</button></div>' : '') +
-          '<details><summary style="cursor:pointer;font-weight:600;color:var(--text)">AI crawler tracking</summary><p class="note">Bots don\'t run JavaScript, so your server sends each bot visit to Tally in the background. It never slows down your pages. For Cloudflare Pages (FileKit), add this file and run <code>npm i tally-analytics</code>:</p>' +
-          '<div class="code" data-copy="' + esc(pages) + '">' + esc(pages) + '<button class="btn sm" type="button" onclick="__tallyCopy(this)">Copy</button></div><p class="note">Ingest key: <code>' + esc(s.ingest_key) + '</code> <button class="btn sm" type="button" data-act="rotkey">Rotate key</button></p></details>' +
+          (share ? '<div class="code" data-copy="' + esc(share) + '">' + esc(share) + '<button class="btn sm" type="button" onclick="__footfallCopy(this)">Copy</button></div>' : '') +
+          '<details><summary style="cursor:pointer;font-weight:600;color:var(--text)">AI crawler tracking</summary><p class="note">Bots don\'t run JavaScript, so your server sends each bot visit to Footfall in the background. It never slows down your pages. For Cloudflare Pages (FileKit), add this file and run <code>npm i footfall-analytics</code>:</p>' +
+          '<div class="code" data-copy="' + esc(pages) + '">' + esc(pages) + '<button class="btn sm" type="button" onclick="__footfallCopy(this)">Copy</button></div><p class="note">Ingest key: <code>' + esc(s.ingest_key) + '</code> <button class="btn sm" type="button" data-act="rotkey">Rotate key</button></p></details>' +
           '</div></div>';
       }).join('') : '<div class="card site-card"><div class="empty">No sites yet. Add one below.</div></div>';
       box.onchange = function (e) {
@@ -720,7 +720,7 @@
       box.innerHTML = '<form class="form" id="nf">' +
         '<div class="note">Email delivery: <b>' + prov + '</b>' + (s.email_provider === 'none' ? '. Add a <code>RESEND_API_KEY</code> secret or the <code>EMAIL</code> send_email binding (see README).' : '') + '</div>' +
         '<div class="inline"><label class="switch"><input type="checkbox" name="report_enabled"' + (s.report_enabled === '1' ? ' checked' : '') + '>Weekly email report (Mondays)</label></div>' +
-        '<div class="inline"><label style="flex:1">Report email<input class="ctl" name="report_email" type="email" value="' + esc(s.report_email) + '" placeholder="you@example.com"></label><label style="flex:1">Send from (Cloudflare Email)<input class="ctl" name="email_from" value="' + esc(s.email_from) + '" placeholder="tally@yourdomain.com"></label></div>' +
+        '<div class="inline"><label style="flex:1">Report email<input class="ctl" name="report_email" type="email" value="' + esc(s.report_email) + '" placeholder="you@example.com"></label><label style="flex:1">Send from (Cloudflare Email)<input class="ctl" name="email_from" value="' + esc(s.email_from) + '" placeholder="footfall@yourdomain.com"></label></div>' +
         '<div class="inline"><label class="switch"><input type="checkbox" name="alerts_enabled"' + (s.alerts_enabled === '1' ? ' checked' : '') + '>Traffic spike alerts</label></div>' +
         '<div class="inline"><label style="flex:2">Webhook (Discord or Slack)<input class="ctl" name="alert_webhook" value="' + esc(s.alert_webhook) + '" placeholder="https://discord.com/api/webhooks/…"></label><label style="flex:1">Alert email<input class="ctl" name="alert_email" type="email" value="' + esc(s.alert_email) + '" placeholder="defaults to report email"></label></div>' +
         '<div class="inline"><label>Alert when hourly visitors are ×<input class="ctl" name="alert_multiplier" type="number" min="1.5" step="0.5" value="' + esc(s.alert_multiplier) + '" style="width:90px"></label><label>the usual, and at least<input class="ctl" name="alert_min_visitors" type="number" min="1" value="' + esc(s.alert_min_visitors) + '" style="width:90px"></label><span class="muted" style="padding-bottom:8px">visitors</span></div>' +
@@ -743,14 +743,14 @@
   function loadKeys() {
     api('/api/keys').then(function (keys) {
       var box = document.getElementById('keys'); if (!box) return;
-      box.innerHTML = (keys.length ? '<table class="t"><tr><th>Name</th><th>Key</th><th>Last used</th><th></th></tr>' + keys.map(function (k) { return '<tr><td>' + esc(k.name) + '</td><td><code>' + esc(k.prefix) + '…</code></td><td>' + (k.last_used ? ago(k.last_used) + ' ago' : 'never') + '</td><td class="r-al"><button class="btn sm danger" data-k="' + k.id + '">Revoke</button></td></tr>'; }).join('') + '</table>' : '<div class="note">Use API keys to read your stats from scripts or other apps: <code>Authorization: Bearer tally_…</code></div>') +
+      box.innerHTML = (keys.length ? '<table class="t"><tr><th>Name</th><th>Key</th><th>Last used</th><th></th></tr>' + keys.map(function (k) { return '<tr><td>' + esc(k.name) + '</td><td><code>' + esc(k.prefix) + '…</code></td><td>' + (k.last_used ? ago(k.last_used) + ' ago' : 'never') + '</td><td class="r-al"><button class="btn sm danger" data-k="' + k.id + '">Revoke</button></td></tr>'; }).join('') + '</table>' : '<div class="note">Use API keys to read your stats from scripts or other apps: <code>Authorization: Bearer footfall_…</code></div>') +
         '<form class="inline" id="kf" style="margin-top:10px"><input class="ctl" name="name" placeholder="Key name, e.g. Weekly script"><button class="btn">Create key</button></form><div id="newkey"></div>';
       box.onclick = function (e) { var id = e.target.getAttribute('data-k'); if (id && confirm('Revoke this key?')) api('/api/keys/' + id, { method: 'DELETE' }).then(loadKeys); };
       document.getElementById('kf').onsubmit = function (e) {
         e.preventDefault();
         api('/api/keys', { method: 'POST', body: { name: e.target.name.value } }).then(function (r) {
           loadKeys();
-          setTimeout(function () { var nk = document.getElementById('newkey'); if (nk) nk.innerHTML = '<p class="note">Copy it now, it won\'t be shown again:</p><div class="code" data-copy="' + esc(r.key) + '">' + esc(r.key) + '<button class="btn sm" type="button" onclick="__tallyCopy(this)">Copy</button></div><p class="note">Example: <code>curl -H "Authorization: Bearer ' + esc(r.key) + '" "' + location.origin + '/api/v1/stats/overview?site=' + esc(S.site || 'yoursite') + '&amp;period=7d"</code></p>'; }, 150);
+          setTimeout(function () { var nk = document.getElementById('newkey'); if (nk) nk.innerHTML = '<p class="note">Copy it now, it won\'t be shown again:</p><div class="code" data-copy="' + esc(r.key) + '">' + esc(r.key) + '<button class="btn sm" type="button" onclick="__footfallCopy(this)">Copy</button></div><p class="note">Example: <code>curl -H "Authorization: Bearer ' + esc(r.key) + '" "' + location.origin + '/api/v1/stats/overview?site=' + esc(S.site || 'yoursite') + '&amp;period=7d"</code></p>'; }, 150);
         });
       };
     });

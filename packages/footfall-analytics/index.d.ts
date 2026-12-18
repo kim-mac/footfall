@@ -1,9 +1,9 @@
 export type EventProps = Record<string, string | number | boolean | null | undefined>;
 
-export interface TallyOptions {
-  /** Your Tally URL, e.g. https://tally.you.workers.dev */
+export interface FootfallOptions {
+  /** Your Footfall URL, e.g. https://footfall.you.workers.dev */
   host: string;
-  /** Site id from your Tally settings */
+  /** Site id from your Footfall settings */
   site: string;
   /** Count returning visitors (stores an anonymous id in localStorage). Must also be enabled for the site. */
   returning?: boolean;
@@ -15,7 +15,7 @@ export interface TallyOptions {
   dev?: boolean;
 }
 
-export function init(opts: TallyOptions): void;
+export function init(opts: FootfallOptions): void;
 export function track(name: string, props?: EventProps): void;
 export function pageview(): void;
 export function optOut(): void;
@@ -29,6 +29,6 @@ export function createTracker<E extends Record<string, EventProps | undefined>>(
 
 declare global {
   interface Window {
-    tally?: ((name: string, props?: EventProps) => void) & { q?: unknown[]; pageview?: () => void };
+    footfall?: ((name: string, props?: EventProps) => void) & { q?: unknown[]; pageview?: () => void };
   }
 }

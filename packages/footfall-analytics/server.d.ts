@@ -1,5 +1,5 @@
 export interface CrawlerOptions {
-  /** Your Tally URL */
+  /** Your Footfall URL */
   host: string;
   /** Site id */
   site: string;
@@ -9,5 +9,5 @@ export interface CrawlerOptions {
 }
 export function isCrawler(userAgent: string | null | undefined): boolean;
 export function trackCrawler(request: Request | { headers: any; url: string }, opts: CrawlerOptions): Promise<unknown> | null;
-export function tallyCrawlers(opts: CrawlerOptions): (context: { request: Request; next: () => Promise<Response>; waitUntil: (p: Promise<unknown>) => void }) => Promise<Response>;
+export function footfallCrawlers(opts: CrawlerOptions): (context: { request: Request; next: () => Promise<Response>; waitUntil: (p: Promise<unknown>) => void }) => Promise<Response>;
 export function expressCrawlers(opts: CrawlerOptions): (req: any, res: any, next: () => void) => void;

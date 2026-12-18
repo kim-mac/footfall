@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// npx create-tally — sets up your own Tally analytics on Cloudflare in one go.
+// npx create-footfall — sets up your own Footfall analytics on Cloudflare in one go.
 // Flags: --dir <folder> --name <worker-name> --domain <site.com> --site <id> --password <pw> --yes --dry-run
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -50,20 +50,20 @@ function templateDir() {
   if (existsSync(join(bundled, 'wrangler.toml'))) return bundled;
   const mono = join(here, '..', '..', '..', 'worker'); // running from the repo
   if (existsSync(join(mono, 'wrangler.toml'))) return mono;
-  fail('Could not find the Tally template');
+  fail('Could not find the Footfall template');
 }
 
 async function main() {
-  console.log(`\n${c.b('Tally')} ${c.d('· cookieless analytics on your own Cloudflare account')}\n`);
+  console.log(`\n${c.b('Footfall')} ${c.d('· cookieless analytics on your own Cloudflare account')}\n`);
   const major = Number(process.versions.node.split('.')[0]);
   if (major < 18) fail('Node 18 or newer is required');
 
-  const dir = resolve(flag('dir') || (await ask('Project folder', { def: 'tally' })));
-  const name = (flag('name') || (await ask('Worker name (becomes <name>.<you>.workers.dev)', { def: 'tally' }))).toLowerCase().replace(/[^a-z0-9-]/g, '-');
+  const dir = resolve(flag('dir') || (await ask('Project folder', { def: 'footfall' })));
+  const name = (flag('name') || (await ask('Worker name (becomes <name>.<you>.workers.dev)', { def: 'footfall' }))).toLowerCase().replace(/[^a-z0-9-]/g, '-');
   const domain = (flag('domain') || (await ask('First website domain to track', { def: YES ? 'example.com' : '' }))).toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^www\./, '');
   if (!domain) fail('A domain is required, e.g. example.com');
   const site = (flag('site') || (await ask('Site id', { def: domain.split('.')[0].replace(/[^a-z0-9-]/g, '') }))).toLowerCase();
-  let password = flag('password') || process.env.TALLY_PASSWORD;
+  let password = flag('password') || process.env.FOOTFALL_PASSWORD;
   while (!password || password.length < 8) {
     password = await ask('Dashboard password (8+ characters)', { hidden: true });
     if (password.length < 8) console.log(c.r('  Too short'));
@@ -88,7 +88,7 @@ async function main() {
   }
 
   step(4, 'Creating the D1 database');
-  const dbName = name === 'tally' ? 'tally' : `${name}-db`;
+  const dbName = name === 'footfall' ? 'footfall' : `${name}-db`;
   let dbId = null;
   const created = await wrangler(dir, ['d1', 'create', dbName], { allowFail: true });
   dbId = (created.out.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i) || [])[0];
@@ -107,7 +107,7 @@ async function main() {
       .replace(/database_id = ".*"/, `database_id = "${dbId}"`);
     writeFileSync(tomlPath, toml);
     const pkgPath = join(dir, 'package.json');
-    writeFileSync(pkgPath, readFileSync(pkgPath, 'utf8').replace(/migrations apply tally/g, `migrations apply ${dbName}`).replace(/execute tally/g, `execute ${dbName}`));
+    writeFileSync(pkgPath, readFileSync(pkgPath, 'utf8').replace(/migrations apply footfall/g, `migrations apply ${dbName}`).replace(/execute footfall/g, `execute ${dbName}`));
   }
   console.log(c.d(`  database ${dbName} ${dbId || ''}`));
 
@@ -124,20 +124,20 @@ async function main() {
   await wrangler(dir, ['secret', 'put', 'SESSION_SECRET'], { input: randomBytes(32).toString('hex') + '\n' });
 
   step(8, `Adding ${domain}`);
-  const ingest = 'tk_ingest_' + randomBytes(18).toString('base64url').replace(/[^A-Za-z0-9]/g, '');
+  const ingest = 'ff_ingest_' + randomBytes(18).toString('base64url').replace(/[^A-Za-z0-9]/g, '');
   const esc = (s) => s.replace(/'/g, "''");
   const sql = `INSERT OR IGNORE INTO sites (id, domain, name, timezone, track_returning, share_token, ingest_key, created_at) VALUES ('${esc(site)}', '${esc(domain)}', '${esc(site)}', '${esc(tz)}', 0, NULL, '${ingest}', ${Date.now()});`;
   // a file avoids shell-quoting problems on Windows
   if (!DRY) writeFileSync(join(dir, 'first-site.sql'), sql + '\n');
   await wrangler(dir, ['d1', 'execute', dbName, '--remote', '--file', 'first-site.sql']);
 
-  console.log(`\n${c.g('✔ Tally is live!')}\n`);
+  console.log(`\n${c.g('✔ Footfall is live!')}\n`);
   console.log(`  Dashboard   ${c.b(url)}`);
   console.log(`  Password    the one you just entered\n`);
   console.log(`  Add this to the <head> of ${domain}:\n`);
   console.log(`  ${c.g(`<script defer src="${url}/t.js" data-site="${site}"></script>`)}\n`);
-  console.log(c.d('  Or with npm:  npm i tally-analytics  →  init({ host: "' + url + '", site: "' + site + '" })'));
-  console.log(c.d('  Exclude your own visits: open your site once with #tally-ignore at the end of the URL.'));
+  console.log(c.d('  Or with npm:  npm i footfall-analytics  →  init({ host: "' + url + '", site: "' + site + '" })'));
+  console.log(c.d('  Exclude your own visits: open your site once with #footfall-ignore at the end of the URL.'));
   console.log(c.d(`  Update later: cd ${dir} && npm run deploy\n`));
 }
 

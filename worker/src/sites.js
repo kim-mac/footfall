@@ -45,7 +45,7 @@ export async function createSite(env, { id, domain, name, timezone }) {
   if (!/^[a-z0-9.-]+\.[a-z]{2,}$|^localhost$|\.local$|\.test$/.test(domain)) throw new Error('Enter a valid domain, e.g. example.com');
   await env.DB.prepare(
     'INSERT INTO sites (id, domain, name, timezone, track_returning, share_token, ingest_key, created_at) VALUES (?,?,?,?,0,NULL,?,?)'
-  ).bind(id, domain, name || id, timezone || 'UTC', 'tk_ingest_' + randomId(24), Date.now()).run();
+  ).bind(id, domain, name || id, timezone || 'UTC', 'ff_ingest_' + randomId(24), Date.now()).run();
   invalidateSites();
   return (await getSites(env, true)).get(id);
 }

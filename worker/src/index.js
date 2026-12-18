@@ -55,7 +55,7 @@ async function adminRoutes(request, env, url, parts) {
       if (b.track_returning !== undefined) { set.push('track_returning = ?'); args.push(b.track_returning ? 1 : 0); }
       if (b.share === 'on' || b.share === 'rotate') { set.push('share_token = ?'); args.push(randomId(22)); }
       if (b.share === 'off') set.push('share_token = NULL');
-      if (b.rotate_ingest_key) { set.push('ingest_key = ?'); args.push('tk_ingest_' + randomId(24)); }
+      if (b.rotate_ingest_key) { set.push('ingest_key = ?'); args.push('ff_ingest_' + randomId(24)); }
       if (set.length) await db.prepare(`UPDATE sites SET ${set.join(', ')} WHERE id = ?`).bind(...args, site.id).run();
       invalidateSites();
       return json(publicSite((await getSites(env, true)).get(site.id), true));
@@ -130,14 +130,14 @@ async function adminRoutes(request, env, url, parts) {
     if (parts[2] === 'test-email' && method === 'POST') {
       const s = await getSettings(env);
       try {
-        await sendEmail(env, s, { to: s.report_email || s.alert_email, subject: 'Tally test email', text: 'Email delivery works.', html: '<p>Email delivery works. ✅</p>' });
+        await sendEmail(env, s, { to: s.report_email || s.alert_email, subject: 'Footfall test email', text: 'Email delivery works.', html: '<p>Email delivery works. ✅</p>' });
         return json({ ok: true });
       } catch (e) { return err(400, e.message); }
     }
     if (parts[2] === 'test-alert' && method === 'POST') {
       const s = await getSettings(env);
       try {
-        if (s.alert_webhook) await sendWebhook(s.alert_webhook, '✅ Tally test alert: webhook works.');
+        if (s.alert_webhook) await sendWebhook(s.alert_webhook, '✅ Footfall test alert: webhook works.');
         else return err(400, 'Add a webhook URL first');
         return json({ ok: true });
       } catch (e) { return err(400, e.message); }
@@ -186,7 +186,7 @@ async function handle(request, env, ctx) {
 
   // ---- pages ----
   if (path === '/' || path === '/login') return page(APP_HTML);
-  if (path.startsWith('/share/')) return page(APP_HTML, `<script>window.TALLY_SHARE=${JSON.stringify(path.slice(7).replace(/[^A-Za-z0-9]/g, ''))}</script>`);
+  if (path.startsWith('/share/')) return page(APP_HTML, `<script>window.FOOTFALL_SHARE=${JSON.stringify(path.slice(7).replace(/[^A-Za-z0-9]/g, ''))}</script>`);
 
   // ---- API ----
   if (!path.startsWith('/api/')) return new Response('Not found', { status: 404 });

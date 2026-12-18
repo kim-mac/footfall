@@ -1,5 +1,5 @@
 // Generates realistic demo data for local development:
-//   node scripts/seed.mjs > /tmp/seed.sql && npx wrangler d1 execute tally --local --file /tmp/seed.sql
+//   node scripts/seed.mjs > /tmp/seed.sql && npx wrangler d1 execute footfall --local --file /tmp/seed.sql
 const SITE = process.argv[2] || 'demo';
 const DOMAIN = process.argv[3] || 'demo.example';
 const DAYS = 30;
@@ -26,7 +26,7 @@ const flows = [
 const toolEvent = { '/images/convert': 'convert_done', '/images/remove-background': 'bg_removed', '/pdf/merge': 'pdf_merged', '/video/compress': 'convert_done', '/audio/trim': 'convert_done', '/images/resize': 'convert_done' };
 
 const out = [];
-out.push(`INSERT OR IGNORE INTO sites (id, domain, name, timezone, track_returning, share_token, ingest_key, created_at) VALUES (${q(SITE)}, ${q(DOMAIN)}, ${q(SITE === 'filekit' ? 'FileKit' : 'Demo')}, 'America/Chicago', 1, NULL, 'tk_ingest_demo', ${Date.now() - DAYS * 864e5});`);
+out.push(`INSERT OR IGNORE INTO sites (id, domain, name, timezone, track_returning, share_token, ingest_key, created_at) VALUES (${q(SITE)}, ${q(DOMAIN)}, ${q(SITE === 'filekit' ? 'FileKit' : 'Demo')}, 'America/Chicago', 1, NULL, 'ff_ingest_demo', ${Date.now() - DAYS * 864e5});`);
 out.push(`INSERT OR IGNORE INTO goals (site_id, name, kind, match, created_at) VALUES (${q(SITE)}, 'Converted a file', 'event', 'convert_done', 0), (${q(SITE)}, 'Downloaded a result', 'event', 'File Download', 0), (${q(SITE)}, 'Visited a PDF tool', 'page', '/pdf/*', 0);`);
 out.push(`INSERT OR IGNORE INTO funnels (site_id, name, steps, created_at) VALUES (${q(SITE)}, 'Home to converted image', ${q(JSON.stringify([{ kind: 'page', match: '/' }, { kind: 'page', match: '/images*' }, { kind: 'event', match: 'convert_done' }, { kind: 'event', match: 'File Download' }]))}, 0);`);
 

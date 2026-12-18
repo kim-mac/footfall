@@ -1,4 +1,4 @@
-// tally-analytics/server: log search-engine and AI crawler visits (bots don't run JavaScript).
+// footfall-analytics/server: log search-engine and AI crawler visits (bots don't run JavaScript).
 // Works on any runtime with fetch: Cloudflare Pages/Workers, Next.js middleware, Node 18+, Deno, Bun.
 
 const LIKELY_BOT = /bot|crawl|spider|slurp|chatgpt-user|oai-searchbot|claude-user|claude-searchbot|perplexity|duckassist|mistralai-user|google-extended|googleother|meta-external|bytespider|ccbot|cohere|diffbot|youbot|applebot/i;
@@ -9,7 +9,7 @@ export function isCrawler(userAgent) {
 }
 
 /**
- * Send one crawler hit to Tally. Resolves quickly and never throws.
+ * Send one crawler hit to Footfall. Resolves quickly and never throws.
  * Returns null (and sends nothing) when the request isn't from a crawler.
  * @param {Request | { headers: any, url: string }} request
  * @param {{ host: string, site: string, key: string, status?: number }} opts
@@ -23,7 +23,7 @@ export function trackCrawler(request, opts) {
     if (SKIP_PATH.test(url.pathname) && !/\/(sitemap|robots|llms)/.test(url.pathname)) return null;
     return fetch(opts.host.replace(/\/+$/, '') + '/api/crawl', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Tally-Key': opts.key },
+      headers: { 'Content-Type': 'application/json', 'X-Footfall-Key': opts.key },
       body: JSON.stringify({ site: opts.site, ua, path: url.pathname, status: opts.status || null }),
     }).catch(() => null);
   } catch {
@@ -33,10 +33,10 @@ export function trackCrawler(request, opts) {
 
 /**
  * Cloudflare Pages Functions middleware. In functions/_middleware.js:
- *   import { tallyCrawlers } from 'tally-analytics/server';
- *   export const onRequest = tallyCrawlers({ host, site, key });
+ *   import { footfallCrawlers } from 'footfall-analytics/server';
+ *   export const onRequest = footfallCrawlers({ host, site, key });
  */
-export function tallyCrawlers(opts) {
+export function footfallCrawlers(opts) {
   return async (context) => {
     const response = await context.next();
     const p = trackCrawler(context.request, { ...opts, status: response.status });

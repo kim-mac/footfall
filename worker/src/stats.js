@@ -356,7 +356,7 @@ export async function tools(db, site, P, filters, by = 'page', limit = 15) {
   const base = `FROM events e JOIN sessions s ON s.id = e.session_id WHERE e.site_id = ? AND e.ts >= ? AND e.ts < ?${fe.sql}`;
   const args = [site.id, P.from, P.to, ...fe.params];
   if (by === 'tool') {
-    // group by the `tool` property sent with events, e.g. tally('convert_done', { tool: 'png-to-jpg' })
+    // group by the `tool` property sent with events, e.g. footfall('convert_done', { tool: 'png-to-jpg' })
     const rows = await all(db,
       `SELECT json_extract(e.props, '$.tool') AS name, COUNT(*) AS uses, COUNT(DISTINCT ${vid}) AS users, COUNT(DISTINCT e.path) AS pages
        ${base} AND e.type = 'event' AND e.name NOT IN ${NOT_USAGE} AND json_extract(e.props, '$.tool') IS NOT NULL
@@ -514,7 +514,7 @@ export async function exportCsv(db, site, P, filters, kind) {
   }
   const body = [cols.join(','), ...rows.map((r) => r.map(csvEscape).join(','))].join('\n');
   return new Response(body, {
-    headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="tally-${site.id}-${kind}-${new Date().toISOString().slice(0, 10)}.csv"` },
+    headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="footfall-${site.id}-${kind}-${new Date().toISOString().slice(0, 10)}.csv"` },
   });
 }
 

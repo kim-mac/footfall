@@ -40,7 +40,7 @@ export async function sendEmail(env, settings, { to, subject, html, text }) {
     const r = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: from || 'Tally <onboarding@resend.dev>', to: [to], subject, html, text }),
+      body: JSON.stringify({ from: from || 'Footfall <onboarding@resend.dev>', to: [to], subject, html, text }),
     });
     if (!r.ok) throw new Error('Resend: ' + (await r.text()).slice(0, 200));
     return;
@@ -154,7 +154,7 @@ export async function buildReport(env, site, settings) {
     ${table('Goals', gl.goals.map((g) => ({ a: g.name, b: `${g.visitors} (${g.conversion_rate}%)` })), ['a', 'b'])}
     ${table('Custom events', ev.slice(0, 6).map((e) => ({ a: e.name, b: e.count })), ['a', 'b'])}
     ${ai || cr.totals.search ? `<h3 style="font-size:14px;margin:24px 0 8px">Crawlers</h3><p style="font-size:14px;margin:0">${cr.totals.ai_user} AI user fetches (someone asked an AI about your pages) · ${cr.totals.ai_search + cr.totals.ai_training} AI crawls · ${cr.totals.search} search crawls</p>` : ''}
-    ${link}<p style="color:#a3a3a3;font-size:12px;margin-top:28px">Sent by Tally. Turn this off in Settings.</p></div>`;
+    ${link}<p style="color:#a3a3a3;font-size:12px;margin-top:28px">Sent by Footfall. Turn this off in Settings.</p></div>`;
   const text = `${site.name || site.id} weekly report (${range})\nVisitors ${k.visitors} (${c.visitors ?? '–'}%), pageviews ${k.pageviews}, bounce ${k.bounce_rate}%, duration ${fmtDur(k.avg_duration)}\nTop sources: ${sources.map((s) => `${s.name} ${s.visitors}`).join(', ')}`;
   return { subject: `${site.name || site.id}: ${k.visitors} visitors this week ${c.visitors ? (c.visitors > 0 ? '▲' : '▼') + Math.abs(c.visitors) + '%' : ''}`.trim(), html, text };
 }

@@ -1,4 +1,4 @@
-name = "tally"
+name = "footfall"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
 compatibility_flags = ["nodejs_compat"]
@@ -11,7 +11,7 @@ fallthrough = false
 
 [[d1_databases]]
 binding = "DB"
-database_name = "tally"
+database_name = "footfall"
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"
 

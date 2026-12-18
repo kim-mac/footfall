@@ -1,7 +1,7 @@
 // Dashboard login (signed cookie), API keys, and public share tokens.
 import { enc, randomId, sha256hex } from './lib.js';
 
-const COOKIE = 'tally_auth';
+const COOKIE = 'footfall_auth';
 const MAX_AGE = 30 * 864e5;
 
 async function hmac(secret, data) {
@@ -54,7 +54,7 @@ async function cookieValid(request, env) {
 
 async function apiKeyValid(request, env) {
   const h = request.headers.get('Authorization') || '';
-  const m = h.match(/^Bearer\s+(tally_[A-Za-z0-9]+)$/);
+  const m = h.match(/^Bearer\s+(footfall_[A-Za-z0-9]+)$/);
   if (!m) return false;
   const hash = await sha256hex(m[1]);
   const row = await env.DB.prepare('SELECT id FROM api_keys WHERE key_hash = ?').bind(hash).first();
@@ -75,7 +75,7 @@ export async function whoami(request, env, url, sitesMap) {
 }
 
 export async function createApiKey(env, name) {
-  const key = 'tally_' + randomId(32);
+  const key = 'footfall_' + randomId(32);
   await env.DB.prepare('INSERT INTO api_keys (name, prefix, key_hash, created_at) VALUES (?,?,?,?)')
     .bind(String(name || 'API key').slice(0, 60), key.slice(0, 12), await sha256hex(key), Date.now()).run();
   return key;

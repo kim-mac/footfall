@@ -10,7 +10,7 @@ const PASSIVE_EVENTS = new Set(['JS Error', '404']);
 export const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Tally-Key',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Footfall-Key',
   'Access-Control-Max-Age': '86400',
 };
 const ok = () => new Response(null, { status: 202, headers: CORS });
@@ -173,12 +173,12 @@ export async function collect(request, env) {
   return ok();
 }
 
-// Server-side crawler log: POST /api/crawl  { site, ua, path, status }  with header X-Tally-Key: <site ingest key>
+// Server-side crawler log: POST /api/crawl  { site, ua, path, status }  with header X-Footfall-Key: <site ingest key>
 export async function collectCrawl(request, env) {
   let b;
   try { b = await request.json(); } catch { return bad(400, 'bad json'); }
   const site = await getSite(env, b.site);
-  if (!site || request.headers.get('X-Tally-Key') !== site.ingest_key) return bad(401, 'bad key');
+  if (!site || request.headers.get('X-Footfall-Key') !== site.ingest_key) return bad(401, 'bad key');
   const hits = Array.isArray(b.hits) ? b.hits.slice(0, 100) : [b];
   const stmts = [];
   for (const h of hits) {
