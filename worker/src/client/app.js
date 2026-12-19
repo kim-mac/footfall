@@ -714,7 +714,7 @@ import * as ui from './dashboard.jsx';
   }
 
   // ---------------- settings ----------------
-  var TZ = (function () { try { return Intl.supportedValuesOf('timeZone'); } catch (e) { return ['UTC', 'America/Chicago', 'America/New_York', 'America/Los_Angeles', 'Europe/London', 'Europe/Berlin', 'Asia/Kolkata', 'Asia/Tokyo']; } })();
+  var TZ = (function () { try { var z = Intl.supportedValuesOf('timeZone'); return z.indexOf('UTC') === -1 ? ['UTC'].concat(z) : z; } catch (e) { return ['UTC', 'America/Chicago', 'America/New_York', 'America/Los_Angeles', 'Europe/London', 'Europe/Berlin', 'Asia/Kolkata', 'Asia/Tokyo']; } })();
   function snippet(s, opts) {
     return '<script defer src="' + location.origin + '/t.js" data-site="' + s.id + '"' + (s.track_returning ? ' data-returning="true"' : '') + '></script>';
   }
