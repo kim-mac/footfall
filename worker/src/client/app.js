@@ -1,4 +1,5 @@
 /* Footfall dashboard */
+import * as ui from './dashboard.jsx';
 (function () {
   'use strict';
   var SHARE = window.FOOTFALL_SHARE || null;
@@ -10,21 +11,18 @@
   function dur(s) { s = Math.round(Number(s) || 0); if (s < 60) return s + 's'; var m = Math.floor(s / 60); if (m < 60) return m + 'm ' + (s % 60) + 's'; return Math.floor(m / 60) + 'h ' + (m % 60) + 'm'; }
   function ms(v) { return v == null ? '–' : v >= 1000 ? (v / 1000).toFixed(2) + 's' : Math.round(v) + 'ms'; }
   function ago(ts) { var s = Math.round((Date.now() - ts) / 1000); return s < 60 ? s + 's' : s < 3600 ? Math.floor(s / 60) + 'm' : Math.floor(s / 3600) + 'h'; }
-  function flag(cc) { return cc && /^[A-Z]{2}$/.test(cc) && cc !== 'XX' && cc !== 'T1' ? String.fromCodePoint.apply(null, cc.split('').map(function (c) { return 127397 + c.charCodeAt(0); })) : '🌐'; }
+  function flag(cc) { return cc && /^[A-Z]{2}$/.test(cc) && cc !== 'XX' && cc !== 'T1' ? String.fromCodePoint.apply(null, cc.split('').map(function (c) { return 127397 + c.charCodeAt(0); })) : icon('globe'); }
   var regionNames; try { regionNames = new Intl.DisplayNames(['en'], { type: 'region' }); } catch (e) {}
   function country(cc) { try { return regionNames && cc && cc.length === 2 ? regionNames.of(cc) : cc; } catch (e) { return cc; } }
-  function hue(str) { var h = 0; for (var i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) % 360; return h; }
-  var SOURCE_COLORS = { X: '#000', Google: '#4285f4', ChatGPT: '#10a37f', Perplexity: '#20808d', Claude: '#d97757', Gemini: '#8e75ff', Reddit: '#ff4500', 'Hacker News': '#ff6600', LinkedIn: '#0a66c2', Facebook: '#1877f2', Instagram: '#e1306c', YouTube: '#ff0000', GitHub: '#24292f', Bing: '#008373', DuckDuckGo: '#de5833', 'Product Hunt': '#da552f', TikTok: '#111', Direct: '#737373', Bluesky: '#1185fe', Threads: '#111', Discord: '#5865f2' };
   function srcIcon(name) {
-    var c = SOURCE_COLORS[name] || 'hsl(' + hue(String(name)) + ',55%,45%)';
-    var letter = name === 'Direct' ? '→' : String(name || '?').replace(/^www\./, '').charAt(0).toUpperCase();
-    return '<span class="favicon" style="background:' + c + '">' + esc(letter) + '</span>';
+    var symbol = name === 'Direct' ? icon('arrow') : icon('source:' + name) || icon('globe');
+    return '<span class="favicon">' + symbol + '</span>';
   }
-  function toast(msg) { var t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(function () { t.remove(); }, 2600); }
+  function toast(msg) { var t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg; document.body.appendChild(t); setTimeout(function () { t.remove(); }, 2600); }
   function copy(text) { (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () { toast('Copied'); }, function () { prompt('Copy this:', text); }); }
   window.__footfallCopy = function (btn) { copy(btn.parentNode.getAttribute('data-copy')); };
 
-  var LOGO = '<svg viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="var(--accent)"/><path d="M8 22V16M13 22V10M18 22V13M23 22V7" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>';
+  function icon(key) { return REPORT_ICONS[key]; }
   var DIM_LABELS = { source: 'Source', ref: 'Referrer', referrer: 'Referrer URL', utm_source: 'UTM source', medium: 'UTM medium', campaign: 'Campaign', content: 'UTM content', term: 'UTM term', country: 'Country', region: 'Region', city: 'City', device: 'Device', browser: 'Browser', os: 'OS', screen: 'Screen', lang: 'Language', entry: 'Entry page', exit: 'Exit page', page: 'Page', event: 'Event', returning: 'Visitor type' };
   var PERIODS = [['today', 'Today'], ['yesterday', 'Yesterday'], ['24h', 'Last 24 hours'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['90d', 'Last 90 days'], ['6mo', 'Last 6 months'], ['12mo', 'Last 12 months'], ['custom', 'Custom range…']];
   var TABS = [['overview', 'Overview'], ['realtime', 'Realtime'], ['goals', 'Goals & funnels'], ['journeys', 'Journeys'], ['performance', 'Performance'], ['crawlers', 'AI crawlers'], ['settings', 'Settings']];
@@ -75,9 +73,11 @@
   // ---------------- login ----------------
   function showLogin(msg) {
     clearInterval(S.timer);
-    $app.innerHTML = '<div class="login"><form class="card" id="lf"><h1>' + LOGO.replace('<svg', '<svg width="26" height="26"') + 'Footfall</h1>' +
-      '<input class="ctl" type="password" id="pw" placeholder="Dashboard password" autocomplete="current-password" autofocus>' +
-      '<button class="btn primary" type="submit">Sign in</button><div class="err" id="le">' + esc(msg || '') + '</div></form></div>';
+    window.onresize = null;
+    ++renderSeq;
+    ui.closeModal();
+    ui.dispose($app);
+    ui.login($app, msg);
     document.getElementById('lf').onsubmit = function (e) {
       e.preventDefault();
       var b = e.target.querySelector('button'); b.disabled = true;
@@ -95,36 +95,53 @@
       if (!me.sites.some(function (s) { return s.id === S.site; })) { try { S.site = localStorage.getItem('footfall_site'); } catch (e) {} }
       if (!me.sites.some(function (s) { return s.id === S.site; })) S.site = me.sites[0] ? me.sites[0].id : null;
       shell();
-    }).catch(function (e) { if (e.message !== 'auth') $app.innerHTML = '<div class="wrap"><div class="empty">' + esc(e.message) + '</div></div>'; });
+    }).catch(function (e) { if (e.message !== 'auth') { ui.dispose($app); $app.innerHTML = '<div class="wrap"><div class="empty">' + esc(e.message) + '</div></div>'; } });
   }
 
   function isAdmin() { return S.me && S.me.role === 'admin'; }
 
   function shell() {
-    var me = S.me;
-    var siteOpts = me.sites.map(function (s) { return '<option value="' + esc(s.id) + '"' + (s.id === S.site ? ' selected' : '') + '>' + esc(s.name || s.id) + '</option>'; }).join('');
-    var perOpts = PERIODS.map(function (p) { return '<option value="' + p[0] + '"' + (p[0] === S.period ? ' selected' : '') + '>' + p[1] + '</option>'; }).join('');
     var tabs = TABS.filter(function (t) { return t[0] !== 'settings' || isAdmin(); });
-    $app.innerHTML =
-      '<div class="wrap">' +
-      '<div class="top"><div class="brand">' + LOGO + 'Footfall</div>' +
-      (me.sites.length ? '<select class="ctl" id="site">' + siteOpts + '</select>' : '') +
-      '<button class="live" id="live" title="Visitors active in the last 5 minutes"><i></i><span id="liveN">0</span> live</button>' +
-      '<div class="spacer"></div>' +
-      '<select class="ctl" id="period">' + perOpts + '</select>' +
-      '<span id="custom" class="row-flex' + (S.period === 'custom' ? '' : ' hidden') + '"><input class="ctl" type="date" id="from" value="' + esc(S.from) + '"><span class="muted">→</span><input class="ctl" type="date" id="to" value="' + esc(S.to) + '"></span>' +
-      '<label class="switch muted" title="Compare with the previous period"><input type="checkbox" id="cmp"' + (S.compare ? ' checked' : '') + '>Compare</label>' +
-      (SHARE ? '' : '<select class="ctl" id="export" title="Export CSV"><option value="">Export</option><option value="sessions">Visits (CSV)</option><option value="pageviews">Pageviews (CSV)</option><option value="events">Events (CSV)</option></select>') +
-      (isAdmin() ? '<button class="btn" id="logout">Sign out</button>' : '') +
-      '</div>' +
-      '<div class="tabs" id="tabs">' + tabs.map(function (t) { return '<button data-tab="' + t[0] + '" class="' + (t[0] === S.tab ? 'on' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>' +
-      '<div class="filters" id="filters"></div>' +
-      '<div id="view"></div>' +
-      (SHARE ? '<p class="note" style="margin-top:24px">Shared read-only dashboard · Cookieless analytics by Footfall</p>' : '') +
-      '</div>';
+    ui.dispose($app);
+    ui.shell($app, S, tabs, PERIODS, isAdmin(), SHARE, function (checked) {
+      S.compare = checked;
+      render();
+    });
 
     var el = function (id) { return document.getElementById(id); };
-    if (el('site')) el('site').onchange = function (e) { S.site = e.target.value; try { localStorage.setItem('footfall_site', S.site); } catch (x) {} S.filters = []; render(); };
+    var layout = $app.firstElementChild, mobile = matchMedia('(max-width: 800px)');
+    function navigation(open) {
+      var drawer = mobile.matches && open;
+      layout.classList.toggle('open', drawer);
+      el('sidebar').inert = mobile.matches && !drawer;
+      layout.querySelector('main').inert = drawer;
+      el('menu').setAttribute('aria-expanded', String(drawer));
+      var compact = layout.classList.contains('compact');
+      el('collapse').title = mobile.matches ? 'Close navigation' : compact ? 'Expand sidebar' : 'Collapse sidebar';
+      el('collapse').setAttribute('aria-label', el('collapse').title);
+      el('collapse').setAttribute('aria-expanded', String(mobile.matches ? drawer : !compact));
+    }
+    function closeDrawer() {
+      if (!layout.classList.contains('open')) return;
+      navigation(false);
+      el('menu').focus();
+    }
+    navigation(false);
+    el('menu').onclick = function () { navigation(true); el('collapse').focus(); };
+    el('shade').onclick = closeDrawer;
+    layout.onkeydown = function (e) { if (e.key === 'Escape') closeDrawer(); };
+    el('collapse').onclick = function () {
+      if (mobile.matches) return closeDrawer();
+      layout.classList.toggle('compact');
+      navigation(false);
+      resizeCharts();
+    };
+    window.onresize = function () {
+      if (!layout.isConnected) return;
+      navigation(layout.classList.contains('open'));
+      resizeCharts();
+    };
+    if (el('site')) el('site').onchange = function (e) { S.site = e.target.value; closeDrawer(); try { localStorage.setItem('footfall_site', S.site); } catch (x) {} S.filters = []; render(); };
     el('period').onchange = function (e) {
       S.period = e.target.value;
       el('custom').classList.toggle('hidden', S.period !== 'custom');
@@ -135,15 +152,32 @@
     };
     el('from').onchange = function (e) { S.from = e.target.value; render(); };
     el('to').onchange = function (e) { S.to = e.target.value; render(); };
-    el('cmp').onchange = function (e) { S.compare = e.target.checked; render(); };
     el('live').onclick = function () { S.tab = 'realtime'; markTab(); render(); };
     if (el('export')) el('export').onchange = function (e) { if (e.target.value) { location.href = '/api/stats/export?' + query({ kind: e.target.value }); e.target.value = ''; } };
     if (el('logout')) el('logout').onclick = function () { api('/api/logout', { method: 'POST' }).then(function () { showLogin(); }); };
-    el('tabs').onclick = function (e) { var t = e.target.getAttribute('data-tab'); if (t) { S.tab = t; markTab(); render(); } };
+    el('tabs').onclick = function (e) {
+      var button = e.target.closest('[data-tab]');
+      if (!button) return;
+      closeDrawer();
+      S.tab = button.dataset.tab;
+      markTab();
+      render();
+      window.scrollTo(0, 0);
+    };
+    markTab();
     render();
   }
 
-  function markTab() { Array.prototype.forEach.call(document.querySelectorAll('#tabs button'), function (b) { b.classList.toggle('on', b.getAttribute('data-tab') === S.tab); }); }
+  function markTab() {
+    Array.prototype.forEach.call(document.querySelectorAll('#tabs button'), function (b) {
+      var selected = b.dataset.tab === S.tab;
+      b.classList.toggle('on', selected);
+      if (selected) b.setAttribute('aria-current', 'page');
+      else b.removeAttribute('aria-current');
+    });
+    var active = document.querySelector('#tabs .on');
+    document.getElementById('viewTitle').textContent = active ? active.textContent : 'Overview';
+  }
 
   function renderFilters() {
     var box = document.getElementById('filters');
@@ -152,10 +186,10 @@
     box.innerHTML = hide ? '' : S.filters.map(function (f, i) {
       var v = f.value.charAt(0) === '!' ? 'is not ' + f.value.slice(1) : f.value;
       if (f.dim === 'country') v = (f.value.charAt(0) === '!' ? 'is not ' : '') + country(f.value.replace('!', ''));
-      return '<span class="chip">' + esc(DIM_LABELS[f.dim] || f.dim) + ' <b>' + esc(v) + '</b><button data-i="' + i + '" title="Remove filter">×</button></span>';
+      return '<span class="chip">' + esc(DIM_LABELS[f.dim] || f.dim) + ' <b>' + esc(v) + '</b><button data-i="' + i + '" aria-label="Remove filter">' + icon('close') + '</button></span>';
     }).join('') + (S.filters.length > 1 ? '<button class="btn sm" id="clearf">Clear all</button>' : '');
     box.onclick = function (e) {
-      var i = e.target.getAttribute('data-i');
+      var i = e.target.closest('button')?.getAttribute('data-i') ?? null;
       if (i !== null) { S.filters.splice(+i, 1); render(); }
       if (e.target.id === 'clearf') { S.filters = []; render(); }
     };
@@ -176,6 +210,7 @@
     renderFilters();
     clearInterval(S.timer);
     var view = document.getElementById('view');
+    ui.dispose(view);
     if (!S.site && S.tab !== 'settings') { view.innerHTML = '<div class="card panel"><div class="empty">No sites yet.' + (isAdmin() ? ' Add your first site in Settings.' : '') + '</div></div>'; return; }
     var seq = ++renderSeq;
     var fn = { overview: overview, realtime: realtimeView, goals: goalsView, journeys: journeysView, performance: perfView, crawlers: crawlersView, settings: settingsView }[S.tab] || overview;
@@ -184,7 +219,7 @@
     S.timer = setInterval(function () {
       refreshLive();
       if (S.tab === 'realtime') realtimeView(view, function () { return true; }, true);
-      else if (S.tab === 'overview' && /today|24h/.test(S.period) && !document.hidden) overview(view, function () { return true; }, true);
+      else if (S.tab === 'overview' && /today|24h/.test(S.period) && !document.hidden) overview(view, function () { return seq === renderSeq; }, true);
     }, S.tab === 'realtime' ? 10000 : 60000);
   }
 
@@ -194,6 +229,17 @@
   }
 
   // ---------------- charts ----------------
+  // Horizontal control handles keep each segment within the sampled range.
+  function curve(values, x, y) {
+    return values.map(function (value, i) {
+      var end = x(i).toFixed(1) + ',' + y(value).toFixed(1);
+      if (!i) return 'M' + end;
+      var dx = (x(i) - x(i - 1)) * .34;
+      return 'C' + (x(i - 1) + dx).toFixed(1) + ',' + y(values[i - 1]).toFixed(1) +
+        ' ' + (x(i) - dx).toFixed(1) + ',' + y(value).toFixed(1) + ' ' + end;
+    }).join('');
+  }
+
   function lineChart(svgHost, tipHost, series, prev, key, format, bucket) {
     var W = svgHost.clientWidth || 900, H = 240, L = 44, R = 10, T = 10, B = 26;
     var vals = series.map(function (d) { return d[key] || 0; });
@@ -206,13 +252,14 @@
     var out = '';
     for (var g = 0; g <= 4; g++) {
       var gv = (max / 4) * g, gy = y(gv);
-      out += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + gy + '" y2="' + gy + '" stroke="var(--line)" stroke-width="1"/>';
+      out += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + gy + '" y2="' + gy + '" stroke="var(--line)" stroke-dasharray="4 5" stroke-width="1"/>';
       out += '<text x="' + (L - 8) + '" y="' + (gy + 4) + '" text-anchor="end" font-size="11" fill="var(--faint)">' + esc(format(gv, true)) + '</text>';
     }
-    var path = function (arr) { return arr.map(function (v, i) { return (i ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(v).toFixed(1); }).join(''); };
-    if (prev && pvals.length) out += '<path d="' + path(pvals.slice(0, series.length)) + '" fill="none" stroke="var(--faint)" stroke-width="1.5" stroke-dasharray="4 4"/>';
+    var path = function (arr) { return curve(arr, x, y); };
+    if (prev && pvals.length) out += '<path d="' + path(pvals.slice(0, series.length)) + '" fill="none" stroke="#a1b3c8" stroke-width="1.5" stroke-dasharray="4 4"/>';
     if (vals.length) {
-      out += '<path d="' + path(vals) + 'L' + x(vals.length - 1) + ',' + y(0) + 'L' + x(0) + ',' + y(0) + 'Z" fill="var(--accent-soft)"/>';
+      out += '<defs><linearGradient id="skyArea" x2="0" y2="1"><stop stop-color="#89ceff" stop-opacity=".48"/><stop offset="1" stop-color="#89ceff" stop-opacity=".04"/></linearGradient></defs>';
+      out += '<path d="' + path(vals) + 'L' + x(vals.length - 1) + ',' + y(0) + 'L' + x(0) + ',' + y(0) + 'Z" fill="url(#skyArea)"/>';
       out += '<path d="' + path(vals) + '" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linejoin="round"/>';
     }
     var step = Math.ceil(series.length / Math.max(2, Math.floor(W / 90)));
@@ -234,7 +281,7 @@
       tipHost.innerHTML = '<b>' + esc(label(series[i].t, bucket, true)) + '</b><br>' + esc(format(vals[i])) + (prev && prev[i] ? '<br><span style="opacity:.7">Previous: ' + esc(format(pvals[i])) + '</span>' : '');
       tipHost.style.display = 'block';
       var left = (x(i) / W) * r.width + 16;
-      if (left > r.width - 170) left -= 190;
+      left = Math.max(8, Math.min(left, r.width - tipHost.offsetWidth + 8));
       tipHost.style.left = left + 'px'; tipHost.style.top = '44px';
     };
     svgHost.onmouseleave = function () { tipHost.style.display = 'none'; xh.setAttribute('visibility', 'hidden'); xd.setAttribute('visibility', 'hidden'); };
@@ -257,6 +304,7 @@
     host.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
     host.style.height = H + 'px';
     host.innerHTML = out;
+    host.redraw = function () { barChart(host, data, keys, colors, labels, bucket); };
   }
 
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -290,7 +338,7 @@
       if (!r || r.classList.contains('static')) return;
       var dim = r.getAttribute('data-dim');
       if (dim === '__event') { openProps(r.getAttribute('data-v')); return; }
-      if (dim) { closeModal(); addFilter(dim, r.getAttribute('data-v')); }
+      if (dim) { ui.closeModal(); addFilter(dim, r.getAttribute('data-v')); }
     });
   }
 
@@ -314,7 +362,7 @@
     var cur = S.ptab[p.id] || p.tabs[0][0];
     return '<div class="card panel" id="p-' + p.id + '"><div class="panel-head"><div class="ptabs">' +
       p.tabs.map(function (t) { return '<a data-p="' + p.id + '" data-t="' + t[0] + '" class="' + (t[0] === cur ? 'on' : '') + '">' + t[1] + '</a>'; }).join('') +
-      '</div></div><div class="pbody"><div class="empty">Loading…</div></div><div class="more"><a data-more="' + p.id + '">Details</a></div></div>';
+      '</div></div><div class="pbody"><div class="empty loading" role="status">Loading…</div></div><div class="more"><a data-more="' + p.id + '">Details</a></div></div>';
   }
 
   function loadPanel(p, isCurrent) {
@@ -331,14 +379,14 @@
   function overview(view, isCurrent, silent) {
     if (!silent) {
       view.innerHTML =
-        '<div class="card kpis" id="kpis"></div>' +
+        '<div class="kpis" id="kpis"></div>' +
         '<div class="card chart-card"><div class="chart-head"><span id="chartTitle"></span><div class="legend"><span><i></i>This period</span>' + (S.compare ? '<span><i class="prev"></i>Previous</span>' : '') + '</div></div><svg class="chart" id="chart"></svg><div class="tip" id="tip"></div></div>' +
         '<div class="grid">' + PANELS.map(panelHtml).join('') +
-        '<div class="card panel" id="p-events"><div class="panel-head"><div class="ptabs"><a class="on">Custom events</a></div></div><div class="pbody"><div class="empty">Loading…</div></div></div>' +
-        '<div class="card panel" id="p-goals"><div class="panel-head"><div class="ptabs"><a class="on" id="goalsTab">Goal conversions</a></div></div><div class="pbody"><div class="empty">Loading…</div></div></div>' +
+        '<div class="card panel" id="p-events"><div class="panel-head"><div class="ptabs"><a class="on">Custom events</a></div></div><div class="pbody"><div class="empty loading" role="status">Loading…</div></div></div>' +
+        '<div class="card panel" id="p-goals"><div class="panel-head"><div class="ptabs"><a class="on" id="goalsTab">Goal conversions</a></div></div><div class="pbody"><div class="empty loading" role="status">Loading…</div></div></div>' +
         '</div>' +
-        '<div class="card panel" id="p-tools" style="margin-top:12px"><div class="panel-head"><div class="ptabs"><a data-tb="page" class="' + (S.toolsBy === 'tool' ? '' : 'on') + '">Tool usage by page</a><a data-tb="tool" class="' + (S.toolsBy === 'tool' ? 'on' : '') + '">By tool</a></div><span class="note">Used = did something on the page (converted, downloaded, any custom event)</span></div><div class="pbody"><div class="empty">Loading…</div></div></div>' +
-        '<div class="card panel" id="p-ret" style="margin-top:12px"><div class="panel-head"><b>New vs returning visitors</b><span class="note" id="retNote"></span></div><div class="pbody"><div class="empty">Loading…</div></div></div>';
+        '<div class="card panel" id="p-tools" style="margin-top:12px"><div class="panel-head"><div class="ptabs"><a data-tb="page" class="' + (S.toolsBy === 'tool' ? '' : 'on') + '">Tool usage by page</a><a data-tb="tool" class="' + (S.toolsBy === 'tool' ? 'on' : '') + '">By tool</a></div><span class="note">Used = did something on the page (converted, downloaded, any custom event)</span></div><div class="pbody"><div class="empty loading" role="status">Loading…</div></div></div>' +
+        '<div class="card panel" id="p-ret" style="margin-top:12px"><div class="panel-head"><b>New vs returning visitors</b><span class="note" id="retNote"></span></div><div class="pbody"><div class="empty loading" role="status">Loading…</div></div></div>';
       view.querySelector('.grid').addEventListener('click', function (e) {
         var t = e.target;
         if (t.getAttribute('data-p')) { S.ptab[t.getAttribute('data-p')] = t.getAttribute('data-t'); Array.prototype.forEach.call(t.parentNode.children, function (a) { a.classList.toggle('on', a === t); }); loadPanel(PANELS.filter(function (p) { return p.id === t.getAttribute('data-p'); })[0], isCurrent); }
@@ -360,7 +408,12 @@
       S.data.overview = d;
       drawKpis(d);
       drawMain();
-    }).catch(function (e) { if (e.message !== 'auth') document.getElementById('kpis').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
+    }).catch(function (e) {
+      if (!isCurrent() || e.message === 'auth') return;
+      var box = document.getElementById('kpis');
+      ui.dispose(box);
+      box.innerHTML = '<div class="empty">' + esc(e.message) + '</div>';
+    });
     PANELS.forEach(function (p) { loadPanel(p, isCurrent); });
     stats('events').then(function (r) {
       if (!isCurrent()) return;
@@ -434,47 +487,52 @@
     ['events', 'Events', fmt],
   ];
 
+  function metricSeries(series) {
+    return (series || []).map(function (p) {
+      return Object.assign({}, p, { views_per_visit: p.visits ? p.pageviews / p.visits : 0 });
+    });
+  }
+
+  function sparkline(series, key) {
+    if (key === 'events') return '';
+    if (series.length < 2) return '';
+    var values = series.map(function (point) { return point[key] || 0; });
+    var low = Math.min.apply(null, values), range = Math.max.apply(null, values) - low;
+    var path = curve(values, function (i) { return 80 * i / (values.length - 1); },
+      function (v) { return range ? 25 - 22 * (v - low) / range : 14; });
+    return path;
+  }
+
   function drawKpis(d) {
     var box = document.getElementById('kpis');
-    box.innerHTML = METRICS.map(function (m) {
+    var points = metricSeries(d.series);
+    var rows = METRICS.map(function (m) {
       var c = d.change ? d.change[m[0]] : undefined;
       var cls = c == null ? 'flat' : (m[3] ? -c : c) > 0 ? 'up' : (m[3] ? -c : c) < 0 ? 'down' : 'flat';
-      var ctext = !S.compare ? '' : c == null ? (d.previous ? '–' : '') : (c > 0 ? '↑ ' : c < 0 ? '↓ ' : '') + Math.abs(c) + '%';
-      return '<div class="kpi' + (S.metric === m[0] ? ' on' : '') + '" data-m="' + m[0] + '"><div class="l">' + m[1] + '</div><div class="v">' + m[2](d.kpis[m[0]]) + '</div><div class="c ' + cls + '">' + ctext + '</div></div>';
-    }).join('');
-    box.onclick = function (e) {
-      var k = e.target.closest('.kpi'); if (!k) return;
-      var m = k.getAttribute('data-m');
+      return { key: m[0], label: m[1], value: m[2](d.kpis[m[0]]),
+        path: sparkline(points, m[0]), trend: cls, change: S.compare ? c : null,
+        missing: S.compare && d.previous && c == null };
+    });
+    ui.metrics(box, rows, S.metric, function (m) {
       if (m === 'events') { var ev = document.getElementById('p-events'); if (ev) ev.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
-      S.metric = m; drawKpis(S.data.overview); drawMain();
-    };
+      S.metric = m;
+      drawKpis(d);
+      drawMain();
+    });
   }
 
   function drawMain() {
     var d = S.data.overview; if (!d) return;
     var m = METRICS.filter(function (x) { return x[0] === S.metric; })[0] || METRICS[0];
-    var add = function (arr) { return (arr || []).map(function (p) { var o = Object.assign({}, p); o.views_per_visit = p.visits ? p.pageviews / p.visits : 0; return o; }); };
     document.getElementById('chartTitle').textContent = m[1];
-    lineChart(document.getElementById('chart'), document.getElementById('tip'), add(d.series), S.compare ? add(d.previous_series) : null, m[0], m[2], d.period.bucket);
+    lineChart(document.getElementById('chart'), document.getElementById('tip'), metricSeries(d.series), S.compare ? metricSeries(d.previous_series) : null, m[0], m[2], d.period.bucket);
   }
 
   // ---------------- modal ----------------
-  function modal(title, inner) {
-    closeModal();
-    var bg = document.createElement('div');
-    bg.className = 'modal-bg';
-    bg.innerHTML = '<div class="card modal"><div class="modal-head"><b style="flex:1">' + title + '</b><button class="btn sm" id="mx">Close</button></div><div class="modal-body" id="mb">' + inner + '</div></div>';
-    bg.onclick = function (e) { if (e.target === bg || e.target.id === 'mx') closeModal(); };
-    document.body.appendChild(bg);
-    document.addEventListener('keydown', escClose);
-    bindRows(bg.querySelector('#mb'));
-    return bg.querySelector('#mb');
-  }
-  function escClose(e) { if (e.key === 'Escape') closeModal(); }
-  function closeModal() { var m = document.querySelector('.modal-bg'); if (m) m.remove(); document.removeEventListener('keydown', escClose); }
 
   function openDetails(dim) {
-    var body = modal(esc(DIM_LABELS[dim] || dim), '<input class="ctl" id="ds" placeholder="Search…" style="width:100%;margin:8px 0"><div id="dt"><div class="empty">Loading…</div></div>');
+    var body = ui.modal(DIM_LABELS[dim] || dim, false);
+    bindRows(body);
     var t;
     function load() {
       stats('breakdown', { dim: dim, limit: 100, search: body.querySelector('#ds').value || undefined }).then(function (r) {
@@ -493,8 +551,9 @@
   }
 
   function openProps(name) {
-    var body = modal('Event: ' + esc(name), '<div class="row-flex" style="margin:8px 0"><button class="btn sm" id="fe">Filter dashboard by this event</button></div><div id="pt"><div class="empty">Loading…</div></div>');
-    body.querySelector('#fe').onclick = function () { closeModal(); addFilter('event', name); };
+    var body = ui.modal('Event: ' + name, true);
+    bindRows(body);
+    body.querySelector('#fe').onclick = function () { ui.closeModal(); addFilter('event', name); };
     stats('props', { name: name }).then(function (r) {
       if (!r.results.length) { body.querySelector('#pt').innerHTML = '<div class="empty">This event has no properties</div>'; return; }
       var groups = {};
@@ -528,14 +587,14 @@
 
   // ---------------- goals & funnels ----------------
   function goalsView(view, isCurrent) {
-    view.innerHTML = '<div class="card panel"><div class="panel-head"><b>Goals</b><span class="muted" id="gTotal"></span></div><div id="gl"><div class="empty">Loading…</div></div>' +
+    view.innerHTML = '<div class="card panel"><div class="panel-head"><b>Goals</b><span class="muted" id="gTotal"></span></div><div id="gl"><div class="empty loading" role="status">Loading…</div></div>' +
       (isAdmin() ? '<form class="form" id="gf" style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px"><div class="inline">' +
         '<select class="ctl" name="kind"><option value="event">Custom event</option><option value="page">Page visit</option></select>' +
         '<input class="ctl" name="match" placeholder="Event name or /path (use * as wildcard)" style="flex:1;min-width:220px">' +
         '<input class="ctl" name="name" placeholder="Display name (optional)">' +
         '<button class="btn primary">Add goal</button></div></form>' : '') + '</div>' +
-      '<div class="section-title">Funnels</div><div id="fl"><div class="empty">Loading…</div></div>' +
-      (isAdmin() ? '<div class="card panel" style="margin-top:12px"><div class="panel-head"><b>New funnel</b></div><form class="form" id="ff"><input class="ctl" name="name" placeholder="Funnel name, e.g. Convert flow"><div id="steps"></div><div class="row-flex"><button type="button" class="btn sm" id="addStep">+ Step</button><div class="spacer"></div><button class="btn primary">Create funnel</button></div></form></div>' : '');
+      '<div class="section-title">Funnels</div><div id="fl"><div class="empty loading" role="status">Loading…</div></div>' +
+      (isAdmin() ? '<div class="card panel" style="margin-top:12px"><div class="panel-head"><b>New funnel</b></div><form class="form" id="ff"><input class="ctl" name="name" placeholder="Funnel name, e.g. Convert flow"><div id="steps"></div><div class="row-flex"><button type="button" class="btn sm" id="addStep">' + icon('add') + ' Step</button><div class="spacer"></div><button class="btn primary">Create funnel</button></div></form></div>' : '');
 
     function loadGoals() {
       stats('goals').then(function (r) {
@@ -551,12 +610,12 @@
         if (!isCurrent()) return;
         var box = document.getElementById('fl');
         if (!list.length) { box.innerHTML = '<div class="card panel"><div class="empty">No funnels yet. A funnel shows where people drop off, e.g. / → /images → convert_done → download.</div></div>'; return; }
-        box.innerHTML = list.map(function (f) { return '<div class="card panel" style="margin-bottom:12px" id="fn' + f.id + '"><div class="panel-head"><b>' + esc(f.name) + '</b><span class="row-flex"><span class="muted" id="fc' + f.id + '"></span>' + (isAdmin() ? '<button class="btn sm danger" data-df="' + f.id + '">Delete</button>' : '') + '</span></div><div class="fbody"><div class="empty">Loading…</div></div></div>'; }).join('');
+        box.innerHTML = list.map(function (f) { return '<div class="card panel" style="margin-bottom:12px" id="fn' + f.id + '"><div class="panel-head"><b>' + esc(f.name) + '</b><span class="row-flex"><span class="muted" id="fc' + f.id + '"></span>' + (isAdmin() ? '<button class="btn sm danger" data-df="' + f.id + '">Delete</button>' : '') + '</span></div><div class="fbody"><div class="empty loading" role="status">Loading…</div></div></div>'; }).join('');
         list.forEach(function (f) {
           stats('funnel', { id: f.id }).then(function (r) {
             document.getElementById('fc' + f.id).textContent = r.conversion_rate + '% complete';
             document.querySelector('#fn' + f.id + ' .fbody').innerHTML = r.steps.map(function (s, i) {
-              return '<div class="funnel-step"><span class="muted">' + (i + 1) + '</span><div class="fbar"><span class="fill" style="width:' + Math.max(s.conversion, 0.5) + '%"></span><em>' + esc(s.label) + ' <span class="muted">(' + (s.kind === 'event' ? 'event' : 'page') + ')</span></em></div><span class="num"><b>' + fmt(s.visits) + '</b> <span class="muted">' + s.conversion + '%</span></span><span class="drop note">' + (i ? '↓ ' + fmt(s.dropoff) + ' dropped (' + s.dropoff_rate + '%)' : 'visits') + '</span></div>';
+              return '<div class="funnel-step"><span class="muted">' + (i + 1) + '</span><div class="fbar"><span class="fill" style="width:' + Math.max(s.conversion, 0.5) + '%"></span><em>' + esc(s.label) + ' <span class="muted">(' + (s.kind === 'event' ? 'event' : 'page') + ')</span></em></div><span class="num"><b>' + fmt(s.visits) + '</b> <span class="muted">' + s.conversion + '%</span></span><span class="drop note">' + (i ? icon('down') + ' ' + fmt(s.dropoff) + ' dropped (' + s.dropoff_rate + '%)' : 'visits') + '</span></div>';
             }).join('');
           }).catch(function (e) { document.querySelector('#fn' + f.id + ' .fbody').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
         });
@@ -578,7 +637,7 @@
     function addStep(kind, match) {
       var d = document.createElement('div');
       d.className = 'inline step';
-      d.innerHTML = '<select class="ctl"><option value="page">Page</option><option value="event">Event</option></select><input class="ctl" placeholder="/path, /images/* or event name" style="flex:1;min-width:200px"><button type="button" class="btn sm">✕</button>';
+      d.innerHTML = '<select class="ctl"><option value="page">Page</option><option value="event">Event</option></select><input class="ctl" placeholder="/path, /images/* or event name" style="flex:1;min-width:200px"><button type="button" class="btn sm" aria-label="Remove step">' + icon('close') + '</button>';
       d.querySelector('select').value = kind || 'page';
       d.querySelector('input').value = match || '';
       d.querySelector('button').onclick = function () { d.remove(); };
@@ -595,7 +654,7 @@
 
   // ---------------- journeys ----------------
   function journeysView(view, isCurrent) {
-    view.innerHTML = '<div class="grid"><div class="card panel"><div class="panel-head"><b>Most common paths</b><span class="muted" id="jS"></span></div><div id="jP"><div class="empty">Loading…</div></div></div>' +
+    view.innerHTML = '<div class="grid"><div class="card panel"><div class="panel-head"><b>Most common paths</b><span class="muted" id="jS"></span></div><div id="jP"><div class="empty loading" role="status">Loading…</div></div></div>' +
       '<div class="card panel"><div class="panel-head"><b>Around a page</b><select class="ctl" id="jF"><option value="">Pick a page…</option></select></div><div id="jN"><div class="empty">Pick a page to see where visitors came from and where they went next.</div></div></div></div>';
     stats('breakdown', { dim: 'page', limit: 50 }).then(function (r) {
       var sel = document.getElementById('jF');
@@ -604,7 +663,7 @@
       sel.onchange = function () { if (sel.value) around(sel.value); };
     });
     function around(p) {
-      document.getElementById('jN').innerHTML = '<div class="empty">Loading…</div>';
+      document.getElementById('jN').innerHTML = '<div class="empty loading" role="status">Loading…</div>';
       stats('journeys', { from: p }).then(function (r) {
         document.getElementById('jN').innerHTML = '<div class="section-title" style="margin-top:4px;font-size:13px">Came from</div>' + listRows(r.previous, { metric: 'visits', h1: 'Visits' }) +
           '<div class="section-title" style="font-size:13px">Went next</div>' + listRows(r.next, { metric: 'visits', h1: 'Visits' });
@@ -613,14 +672,14 @@
     stats('journeys').then(function (r) {
       if (!isCurrent()) return;
       document.getElementById('jS').textContent = fmt(r.sessions) + ' visits';
-      document.getElementById('jP').innerHTML = listRows(r.paths, { metric: 'visits', h1: 'Visits', metric2: 'share', h2: 'Share', fmt2: function (v) { return v + '%'; }, label: function (x) { return esc(x.name).replace(/ → /g, ' <span class="muted">→</span> '); } });
+      document.getElementById('jP').innerHTML = listRows(r.paths, { metric: 'visits', h1: 'Visits', metric2: 'share', h2: 'Share', fmt2: function (v) { return v + '%'; }, label: function (x) { return esc(x.name).replace(/ → /g, ' <span class="path-arrow">' + icon('arrow') + '</span> '); } });
     });
   }
 
   // ---------------- performance ----------------
   var VITALS = [['lcp', 'Largest Contentful Paint', 'Loading speed', ms], ['inp', 'Interaction to Next Paint', 'Responsiveness', ms], ['cls', 'Cumulative Layout Shift', 'Visual stability', function (v) { return v == null ? '–' : v.toFixed(3); }], ['fcp', 'First Contentful Paint', 'First render', ms], ['ttfb', 'Time to First Byte', 'Server response', ms]];
   function perfView(view, isCurrent) {
-    view.innerHTML = '<div class="stat-row" id="vC"></div><div class="card panel"><div class="panel-head"><b>By page</b><span class="muted">p75 values from real visitors</span></div><div id="vP"><div class="empty">Loading…</div></div></div><div class="card panel" style="margin-top:12px"><div class="panel-head"><b>By device</b></div><div id="vD"></div></div>';
+    view.innerHTML = '<div class="stat-row" id="vC"></div><div class="card panel"><div class="panel-head"><b>By page</b><span class="muted">p75 values from real visitors</span></div><div id="vP"><div class="empty loading" role="status">Loading…</div></div></div><div class="card panel" style="margin-top:12px"><div class="panel-head"><b>By device</b></div><div id="vD"></div></div>';
     stats('vitals').then(function (r) {
       if (!isCurrent()) return;
       var o = r.overall;
@@ -644,7 +703,7 @@
       '<div class="grid"><div class="card panel"><div class="panel-head"><b>Bots</b></div><div id="cB"></div></div><div class="card panel"><div class="panel-head"><b>Most-fetched pages</b></div><div id="cP"></div></div></div><div id="cSetup"></div>';
     stats('crawlers').then(function (r) {
       if (!isCurrent()) return;
-      document.getElementById('cT').innerHTML = Object.keys(KIND).map(function (k) { return '<div class="card stat"><div class="l">' + KIND[k][0] + '</div><div class="v">' + fmt(r.totals[k]) + '</div><div class="s">' + KIND[k][1] + '</div></div>'; }).join('');
+      document.getElementById('cT').innerHTML = Object.keys(KIND).map(function (k) { return '<div class="card stat"><div class="l">' + icon({ ai_user: 'visitors', ai_search: 'crawlers', ai_training: 'views_per_visit', search: 'search' }[k]) + KIND[k][0] + '</div><div class="v">' + fmt(r.totals[k]) + '</div><div class="s">' + KIND[k][1] + '</div></div>'; }).join('');
       barChart(document.getElementById('cC'), r.series, ['ai', 'search', 'other'], ['var(--violet)', 'var(--blue)', 'var(--faint)'], function (d) { return d.t + ': ' + d.ai + ' AI · ' + d.search + ' search'; }, r.bucket);
       var kindLabel = { ai_user: 'AI user', ai_search: 'AI search', ai_training: 'AI training', search: 'Search', other: 'Other' };
       document.getElementById('cB').innerHTML = r.bots.length ? '<table class="t"><tr><th>Bot</th><th>Type</th><th class="r-al">Hits</th><th class="r-al">Last seen</th></tr>' + r.bots.map(function (b) { return '<tr><td><b>' + esc(b.bot) + '</b><div class="note">' + esc(b.owner || '') + '</div></td><td>' + kindLabel[b.kind] + '</td><td class="r-al">' + fmt(b.hits) + '</td><td class="r-al">' + ago(b.last_seen) + ' ago</td></tr>'; }).join('') + '</table>' : '<div class="empty">No crawler hits yet</div>';
@@ -655,14 +714,14 @@
   }
 
   // ---------------- settings ----------------
-  var TZ = (function () { try { return Intl.supportedValuesOf('timeZone'); } catch (e) { return ['UTC', 'America/Chicago', 'America/New_York', 'America/Los_Angeles', 'Europe/London', 'Europe/Berlin', 'Asia/Kolkata', 'Asia/Tokyo']; } })();
+  var TZ = (function () { try { var z = Intl.supportedValuesOf('timeZone'); return z.indexOf('UTC') === -1 ? ['UTC'].concat(z) : z; } catch (e) { return ['UTC', 'America/Chicago', 'America/New_York', 'America/Los_Angeles', 'Europe/London', 'Europe/Berlin', 'Asia/Kolkata', 'Asia/Tokyo']; } })();
   function snippet(s, opts) {
     return '<script defer src="' + location.origin + '/t.js" data-site="' + s.id + '"' + (s.track_returning ? ' data-returning="true"' : '') + '></script>';
   }
   function settingsView(view) {
     view.innerHTML = '<div class="section-title" style="margin-top:0">Sites</div><div id="sites"></div>' +
       '<div class="card site-card"><b>Add a site</b><form class="form" id="as" style="margin-top:10px"><div class="inline"><input class="ctl" name="domain" placeholder="example.com" required><input class="ctl" name="id" placeholder="id (e.g. example)" required pattern="[a-z0-9][a-z0-9-]*"><select class="ctl" name="timezone">' + TZ.map(function (z) { return '<option' + (z === Intl.DateTimeFormat().resolvedOptions().timeZone ? ' selected' : '') + '>' + esc(z) + '</option>'; }).join('') + '</select><button class="btn primary">Add site</button></div></form></div>' +
-      '<div class="section-title">Reports & alerts</div><div class="card site-card" id="notif"><div class="empty">Loading…</div></div>' +
+      '<div class="section-title">Reports & alerts</div><div class="card site-card" id="notif"><div class="empty loading" role="status">Loading…</div></div>' +
       '<div class="section-title">API keys</div><div class="card site-card" id="keys"></div>' +
       '<div class="section-title">Data</div><div class="card site-card" id="data"></div>';
     var as = document.getElementById('as');
@@ -681,26 +740,38 @@
     api('/api/sites').then(function (list) {
       var box = document.getElementById('sites');
       if (!box) return;
+      ui.dispose(box);
       box.innerHTML = list.length ? list.map(function (s) {
         var share = s.share_token ? location.origin + '/share/' + s.share_token : '';
         var pages = "// functions/_middleware.js  (Cloudflare Pages)\nimport { footfallCrawlers } from 'footfall-analytics/server';\nexport const onRequest = footfallCrawlers({\n  host: '" + location.origin + "',\n  site: '" + s.id + "',\n  key: '" + s.ingest_key + "',\n});";
         return '<div class="card site-card" data-site="' + esc(s.id) + '"><div class="row-flex"><b style="font-size:15px">' + esc(s.name || s.id) + '</b><span class="muted">' + esc(s.domain) + ' · id: ' + esc(s.id) + '</span><div class="spacer"></div><button class="btn sm danger" data-act="delete">Delete</button></div>' +
           '<div class="form" style="margin-top:12px">' +
-          '<label>Tracking script, paste into &lt;head&gt;<div class="code" data-copy="' + esc(snippet(s)) + '">' + esc(snippet(s)) + '<button class="btn sm" type="button" onclick="__footfallCopy(this)">Copy</button></div></label>' +
+          '<label>Tracking script, paste into &lt;head&gt;<div class="code" data-copy="' + esc(snippet(s)) + '">' + esc(snippet(s)) + '<button class="btn sm" type="button" onclick="__footfallCopy(this)">' + icon('copy') + ' Copy</button></div></label>' +
           '<div class="inline"><label>Timezone<select class="ctl" data-act="tz">' + TZ.map(function (z) { return '<option' + (z === s.timezone ? ' selected' : '') + '>' + esc(z) + '</option>'; }).join('') + '</select></label>' +
-          '<label class="switch"><input type="checkbox" data-act="returning"' + (s.track_returning ? ' checked' : '') + '>Track returning visitors</label></div>' +
+          '<label class="switch"><span data-switch="returning"></span>Track returning visitors</label></div>' +
           '<div class="note">Returning visitors stores a random anonymous ID in the visitor\'s browser (localStorage, no cookie). Turning it on updates the snippet above with <code>data-returning="true"</code>, so update it on your site too. It may need a mention in your privacy policy.</div>' +
-          '<div class="inline"><label class="switch"><input type="checkbox" data-act="share"' + (share ? ' checked' : '') + '>Public share link</label>' + (share ? '<button class="btn sm" type="button" data-act="rotate">New link</button>' : '') + '</div>' +
-          (share ? '<div class="code" data-copy="' + esc(share) + '">' + esc(share) + '<button class="btn sm" type="button" onclick="__footfallCopy(this)">Copy</button></div>' : '') +
+          '<div class="inline"><label class="switch"><span data-switch="share"></span>Public share link</label>' + (share ? '<button class="btn sm" type="button" data-act="rotate">New link</button>' : '') + '</div>' +
+          (share ? '<div class="code" data-copy="' + esc(share) + '">' + esc(share) + '<button class="btn sm" type="button" onclick="__footfallCopy(this)">' + icon('copy') + ' Copy</button></div>' : '') +
           '<details><summary style="cursor:pointer;font-weight:600;color:var(--text)">AI crawler tracking</summary><p class="note">Bots don\'t run JavaScript, so your server sends each bot visit to Footfall in the background. It never slows down your pages. For Cloudflare Pages (FileKit), add this file and run <code>npm i footfall-analytics</code>:</p>' +
-          '<div class="code" data-copy="' + esc(pages) + '">' + esc(pages) + '<button class="btn sm" type="button" onclick="__footfallCopy(this)">Copy</button></div><p class="note">Ingest key: <code>' + esc(s.ingest_key) + '</code> <button class="btn sm" type="button" data-act="rotkey">Rotate key</button></p></details>' +
+          '<div class="code" data-copy="' + esc(pages) + '">' + esc(pages) + '<button class="btn sm" type="button" onclick="__footfallCopy(this)">' + icon('copy') + ' Copy</button></div><p class="note">Ingest key: <code>' + esc(s.ingest_key) + '</code> <button class="btn sm" type="button" data-act="rotkey">Rotate key</button></p></details>' +
           '</div></div>';
       }).join('') : '<div class="card site-card"><div class="empty">No sites yet. Add one below.</div></div>';
+      function updateSite(id, body) {
+        api('/api/sites/' + id, { method: 'PATCH', body: body }).then(function () {
+          toast('Saved'); loadSites(); refreshMe();
+        }, function (x) { toast(x.message); loadSites(); });
+      }
+      box.querySelectorAll('[data-site]').forEach(function (card, i) {
+        var site = list[i];
+        ui.settingsSwitch(card.querySelector('[data-switch="returning"]'), !!site.track_returning, function (checked) {
+          updateSite(site.id, { track_returning: checked });
+        });
+        ui.settingsSwitch(card.querySelector('[data-switch="share"]'), !!site.share_token, function (checked) {
+          updateSite(site.id, { share: checked ? 'on' : 'off' });
+        });
+      });
       box.onchange = function (e) {
-        var card = e.target.closest('[data-site]'); if (!card) return;
-        var id = card.getAttribute('data-site'), act = e.target.getAttribute('data-act');
-        var body = act === 'tz' ? { timezone: e.target.value } : act === 'returning' ? { track_returning: e.target.checked } : act === 'share' ? { share: e.target.checked ? 'on' : 'off' } : null;
-        if (body) api('/api/sites/' + id, { method: 'PATCH', body: body }).then(function () { toast('Saved'); loadSites(); refreshMe(); }, function (x) { toast(x.message); });
+        if (e.target.dataset.act === 'tz') updateSite(e.target.closest('[data-site]').dataset.site, { timezone: e.target.value });
       };
       box.onclick = function (e) {
         var card = e.target.closest('[data-site]'); if (!card) return;
@@ -719,16 +790,21 @@
       var prov = { resend: 'Resend', cloudflare: 'Cloudflare Email', none: 'not configured' }[s.email_provider];
       box.innerHTML = '<form class="form" id="nf">' +
         '<div class="note">Email delivery: <b>' + prov + '</b>' + (s.email_provider === 'none' ? '. Add a <code>RESEND_API_KEY</code> secret or the <code>EMAIL</code> send_email binding (see README).' : '') + '</div>' +
-        '<div class="inline"><label class="switch"><input type="checkbox" name="report_enabled"' + (s.report_enabled === '1' ? ' checked' : '') + '>Weekly email report (Mondays)</label></div>' +
+        '<div class="inline"><label class="switch"><span data-switch="report_enabled"></span>Weekly email report (Mondays)</label></div>' +
         '<div class="inline"><label style="flex:1">Report email<input class="ctl" name="report_email" type="email" value="' + esc(s.report_email) + '" placeholder="you@example.com"></label><label style="flex:1">Send from (Cloudflare Email)<input class="ctl" name="email_from" value="' + esc(s.email_from) + '" placeholder="footfall@yourdomain.com"></label></div>' +
-        '<div class="inline"><label class="switch"><input type="checkbox" name="alerts_enabled"' + (s.alerts_enabled === '1' ? ' checked' : '') + '>Traffic spike alerts</label></div>' +
+        '<div class="inline"><label class="switch"><span data-switch="alerts_enabled"></span>Traffic spike alerts</label></div>' +
         '<div class="inline"><label style="flex:2">Webhook (Discord or Slack)<input class="ctl" name="alert_webhook" value="' + esc(s.alert_webhook) + '" placeholder="https://discord.com/api/webhooks/…"></label><label style="flex:1">Alert email<input class="ctl" name="alert_email" type="email" value="' + esc(s.alert_email) + '" placeholder="defaults to report email"></label></div>' +
         '<div class="inline"><label>Alert when hourly visitors are ×<input class="ctl" name="alert_multiplier" type="number" min="1.5" step="0.5" value="' + esc(s.alert_multiplier) + '" style="width:90px"></label><label>the usual, and at least<input class="ctl" name="alert_min_visitors" type="number" min="1" value="' + esc(s.alert_min_visitors) + '" style="width:90px"></label><span class="muted" style="padding-bottom:8px">visitors</span></div>' +
         '<div class="row-flex"><button class="btn primary">Save</button><button type="button" class="btn" id="te">Send test email</button><button type="button" class="btn" id="ta">Test webhook</button><button type="button" class="btn" id="sr">Send report now</button>' + (S.site ? '<a class="btn" target="_blank" href="/api/sites/' + esc(S.site) + '/report-preview">Preview report</a>' : '') + '</div></form>';
       var f = document.getElementById('nf');
+      ['report_enabled', 'alerts_enabled'].forEach(function (key) {
+        ui.settingsSwitch(f.querySelector('[data-switch="' + key + '"]'), s[key] === '1', function (checked) {
+          s[key] = checked ? '1' : '0';
+        });
+      });
       f.onsubmit = function (e) {
         e.preventDefault();
-        api('/api/settings', { method: 'PUT', body: { report_enabled: f.report_enabled.checked ? '1' : '0', report_email: f.report_email.value, email_from: f.email_from.value, alerts_enabled: f.alerts_enabled.checked ? '1' : '0', alert_webhook: f.alert_webhook.value, alert_email: f.alert_email.value, alert_multiplier: f.alert_multiplier.value, alert_min_visitors: f.alert_min_visitors.value } })
+        api('/api/settings', { method: 'PUT', body: { report_enabled: s.report_enabled || '0', report_email: f.report_email.value, email_from: f.email_from.value, alerts_enabled: s.alerts_enabled || '0', alert_webhook: f.alert_webhook.value, alert_email: f.alert_email.value, alert_multiplier: f.alert_multiplier.value, alert_min_visitors: f.alert_min_visitors.value } })
           .then(function () { toast('Saved'); }, function (x) { toast(x.message); });
       };
       document.getElementById('te').onclick = function () { api('/api/settings/test-email', { method: 'POST' }).then(function () { toast('Test email sent'); }, function (x) { toast(x.message); }); };
@@ -750,12 +826,17 @@
         e.preventDefault();
         api('/api/keys', { method: 'POST', body: { name: e.target.name.value } }).then(function (r) {
           loadKeys();
-          setTimeout(function () { var nk = document.getElementById('newkey'); if (nk) nk.innerHTML = '<p class="note">Copy it now, it won\'t be shown again:</p><div class="code" data-copy="' + esc(r.key) + '">' + esc(r.key) + '<button class="btn sm" type="button" onclick="__footfallCopy(this)">Copy</button></div><p class="note">Example: <code>curl -H "Authorization: Bearer ' + esc(r.key) + '" "' + location.origin + '/api/v1/stats/overview?site=' + esc(S.site || 'yoursite') + '&amp;period=7d"</code></p>'; }, 150);
+          setTimeout(function () { var nk = document.getElementById('newkey'); if (nk) nk.innerHTML = '<p class="note">Copy it now, it won\'t be shown again:</p><div class="code" data-copy="' + esc(r.key) + '">' + esc(r.key) + '<button class="btn sm" type="button" onclick="__footfallCopy(this)">' + icon('copy') + ' Copy</button></div><p class="note">Example: <code>curl -H "Authorization: Bearer ' + esc(r.key) + '" "' + location.origin + '/api/v1/stats/overview?site=' + esc(S.site || 'yoursite') + '&amp;period=7d"</code></p>'; }, 150);
         });
       };
     });
   }
 
-  addEventListener('resize', function () { if (S.tab === 'overview') drawMain(); });
+  function resizeCharts() {
+    if (document.getElementById('chart')) drawMain();
+    document.querySelectorAll('svg.chart').forEach(function (chart) {
+      if (chart.redraw) chart.redraw();
+    });
+  }
   boot();
 })();

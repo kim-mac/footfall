@@ -3,11 +3,20 @@ main = "src/index.js"
 compatibility_date = "2026-11-01"
 compatibility_flags = ["nodejs_compat"]
 
-# Dashboard client files are served as text, not bundled as code
+[build]
+command = "npm run build"
+watch_dir = ["src/client/app.js", "src/client/dashboard.jsx", "src/client/ui", "src/client/t.js", "scripts/dashboard.mjs"]
+
+# Serve the compiled client assets as text inside the Worker.
 [[rules]]
 type = "Text"
-globs = ["**/client/*.js", "**/client/build/*.js", "**/*.html"]
+globs = ["**/client/build/*.js", "**/client/build/*.css", "**/*.html"]
 fallthrough = false
+
+[[rules]]
+type = "Data"
+globs = ["**/client/*.woff2"]
+fallthrough = true
 
 [[d1_databases]]
 binding = "DB"

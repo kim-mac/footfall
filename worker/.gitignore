@@ -1,3 +1,5 @@
 node_modules
 .wrangler
 .dev.vars
+src/client/build/app.min.js
+src/client/build/ui.css
