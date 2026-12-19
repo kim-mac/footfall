@@ -718,11 +718,22 @@ import * as ui from './dashboard.jsx';
   function snippet(s, opts) {
     return '<script defer src="' + location.origin + '/t.js" data-site="' + s.id + '"' + (s.track_returning ? ' data-returning="true"' : '') + '></script>';
   }
+  function copyBox(value) {
+    return '<div class="code" data-copy="' + esc(value) + '">' + esc(value) + '<button class="btn sm" type="button" onclick="__footfallCopy(this)">' + icon('copy') + ' Copy</button></div>';
+  }
+
   function settingsView(view) {
+    var mcpUrl = location.origin + '/mcp';
     view.innerHTML = '<div class="section-title" style="margin-top:0">Sites</div><div id="sites"></div>' +
       '<div class="card site-card"><b>Add a site</b><form class="form" id="as" style="margin-top:10px"><div class="inline"><input class="ctl" name="domain" placeholder="example.com" required><input class="ctl" name="id" placeholder="id (e.g. example)" required pattern="[a-z0-9][a-z0-9-]*"><select class="ctl" name="timezone">' + TZ.map(function (z) { return '<option' + (z === Intl.DateTimeFormat().resolvedOptions().timeZone ? ' selected' : '') + '>' + esc(z) + '</option>'; }).join('') + '</select><button class="btn primary">Add site</button></div></form></div>' +
       '<div class="section-title">Reports & alerts</div><div class="card site-card" id="notif"><div class="empty loading" role="status">Loading…</div></div>' +
       '<div class="section-title">API keys</div><div class="card site-card" id="keys"></div>' +
+      '<div class="section-title">Use with AI agents (MCP)</div><div class="card site-card">' +
+      '<p class="note">MCP URL</p>' + copyBox(mcpUrl) +
+      '<p class="note">Claude Code · Replace YOUR_KEY with a Footfall API key.</p>' +
+      copyBox('claude mcp add --transport http footfall ' + mcpUrl + ' --header "Authorization: Bearer YOUR_KEY"') +
+      '<p class="note">Codex · Set FOOTFALL_KEY in your environment and add this to ~/.codex/config.toml.</p>' +
+      copyBox('[mcp_servers.footfall]\nurl = "' + mcpUrl + '"\nbearer_token_env_var = "FOOTFALL_KEY"') + '</div>' +
       '<div class="section-title">Data</div><div class="card site-card" id="data"></div>';
     var as = document.getElementById('as');
     as.domain.oninput = function () { if (!as.id.dataset.touched) as.id.value = as.domain.value.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split(/[./]/)[0].replace(/[^a-z0-9-]/g, ''); };
@@ -746,14 +757,14 @@ import * as ui from './dashboard.jsx';
         var pages = "// functions/_middleware.js  (Cloudflare Pages)\nimport { footfallCrawlers } from 'footfall-analytics/server';\nexport const onRequest = footfallCrawlers({\n  host: '" + location.origin + "',\n  site: '" + s.id + "',\n  key: '" + s.ingest_key + "',\n});";
         return '<div class="card site-card" data-site="' + esc(s.id) + '"><div class="row-flex"><b style="font-size:15px">' + esc(s.name || s.id) + '</b><span class="muted">' + esc(s.domain) + ' · id: ' + esc(s.id) + '</span><div class="spacer"></div><button class="btn sm danger" data-act="delete">Delete</button></div>' +
           '<div class="form" style="margin-top:12px">' +
-          '<label>Tracking script, paste into &lt;head&gt;<div class="code" data-copy="' + esc(snippet(s)) + '">' + esc(snippet(s)) + '<button class="btn sm" type="button" onclick="__footfallCopy(this)">' + icon('copy') + ' Copy</button></div></label>' +
+          '<label>Tracking script, paste into &lt;head&gt;' + copyBox(snippet(s)) + '</label>' +
           '<div class="inline"><label>Timezone<select class="ctl" data-act="tz">' + TZ.map(function (z) { return '<option' + (z === s.timezone ? ' selected' : '') + '>' + esc(z) + '</option>'; }).join('') + '</select></label>' +
           '<label class="switch"><span data-switch="returning"></span>Track returning visitors</label></div>' +
           '<div class="note">Returning visitors stores a random anonymous ID in the visitor\'s browser (localStorage, no cookie). Turning it on updates the snippet above with <code>data-returning="true"</code>, so update it on your site too. It may need a mention in your privacy policy.</div>' +
           '<div class="inline"><label class="switch"><span data-switch="share"></span>Public share link</label>' + (share ? '<button class="btn sm" type="button" data-act="rotate">New link</button>' : '') + '</div>' +
-          (share ? '<div class="code" data-copy="' + esc(share) + '">' + esc(share) + '<button class="btn sm" type="button" onclick="__footfallCopy(this)">' + icon('copy') + ' Copy</button></div>' : '') +
+          (share ? copyBox(share) : '') +
           '<details><summary style="cursor:pointer;font-weight:600;color:var(--text)">AI crawler tracking</summary><p class="note">Bots don\'t run JavaScript, so your server sends each bot visit to Footfall in the background. It never slows down your pages. For Cloudflare Pages (FileKit), add this file and run <code>npm i footfall-analytics</code>:</p>' +
-          '<div class="code" data-copy="' + esc(pages) + '">' + esc(pages) + '<button class="btn sm" type="button" onclick="__footfallCopy(this)">' + icon('copy') + ' Copy</button></div><p class="note">Ingest key: <code>' + esc(s.ingest_key) + '</code> <button class="btn sm" type="button" data-act="rotkey">Rotate key</button></p></details>' +
+          copyBox(pages) + '<p class="note">Ingest key: <code>' + esc(s.ingest_key) + '</code> <button class="btn sm" type="button" data-act="rotkey">Rotate key</button></p></details>' +
           '</div></div>';
       }).join('') : '<div class="card site-card"><div class="empty">No sites yet. Add one below.</div></div>';
       function updateSite(id, body) {
@@ -826,7 +837,7 @@ import * as ui from './dashboard.jsx';
         e.preventDefault();
         api('/api/keys', { method: 'POST', body: { name: e.target.name.value } }).then(function (r) {
           loadKeys();
-          setTimeout(function () { var nk = document.getElementById('newkey'); if (nk) nk.innerHTML = '<p class="note">Copy it now, it won\'t be shown again:</p><div class="code" data-copy="' + esc(r.key) + '">' + esc(r.key) + '<button class="btn sm" type="button" onclick="__footfallCopy(this)">' + icon('copy') + ' Copy</button></div><p class="note">Example: <code>curl -H "Authorization: Bearer ' + esc(r.key) + '" "' + location.origin + '/api/v1/stats/overview?site=' + esc(S.site || 'yoursite') + '&amp;period=7d"</code></p>'; }, 150);
+          setTimeout(function () { var nk = document.getElementById('newkey'); if (nk) nk.innerHTML = '<p class="note">Copy it now, it won\'t be shown again:</p>' + copyBox(r.key) + '<p class="note">Example: <code>curl -H "Authorization: Bearer ' + esc(r.key) + '" "' + location.origin + '/api/v1/stats/overview?site=' + esc(S.site || 'yoursite') + '&amp;period=7d"</code></p>'; }, 150);
         });
       };
     });

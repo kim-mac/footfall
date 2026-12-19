@@ -1,3 +1,4 @@
+import { mcp } from './mcp.js';
 import TRACKER from './client/build/t.min.js';
 import APP_TEMPLATE from './client/app.html';
 import UI_CSS from './client/build/ui.css';
@@ -172,6 +173,8 @@ async function handle(request, env, ctx) {
   const method = request.method;
 
   if (method === 'OPTIONS') return new Response(null, { headers: CORS });
+
+  if (path === '/mcp' || path === '/api/v1/mcp') return mcp(request, env);
 
   // ---- public: tracker + ingest ----
   if (path === '/t.js' || path === '/script.js') {

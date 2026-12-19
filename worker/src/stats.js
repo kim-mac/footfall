@@ -265,6 +265,11 @@ export async function goals(db, site, P, filters) {
 }
 
 // ---------------- funnels ----------------
+export async function listFunnels(db, site) {
+  const rows = (await db.prepare('SELECT id, name, steps FROM funnels WHERE site_id = ? ORDER BY id').bind(site.id).all()).results;
+  return rows.map((f) => ({ ...f, steps: JSON.parse(f.steps) }));
+}
+
 function stepMatches(step, row) {
   if (step.kind === 'event') return row.type === 'event' && row.name === step.match;
   if (row.type !== 'pageview') return false;
@@ -539,10 +544,7 @@ export async function statsRoute(name, url, env, site) {
       case 'crawlers': return json(await crawlers(db, site, P));
       case 'retention': return json(await retention(db, site, P, filters));
       case 'realtime': return json(await realtime(db, site));
-      case 'funnels': {
-        const rows = (await db.prepare('SELECT id, name, steps FROM funnels WHERE site_id = ? ORDER BY id').bind(site.id).all()).results;
-        return json(rows.map((f) => ({ ...f, steps: JSON.parse(f.steps) })));
-      }
+      case 'funnels': return json(await listFunnels(db, site));
       case 'export': return exportCsv(db, site, P, filters, ['sessions', 'pageviews', 'events', 'all'].includes(sp.get('kind')) ? sp.get('kind') : 'sessions');
       default: return err(404, 'Unknown stats endpoint');
     }

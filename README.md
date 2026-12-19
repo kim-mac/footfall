@@ -144,6 +144,41 @@ curl -H "Authorization: Bearer footfall_…" \
 
 All stats take `site`, `period=today|yesterday|24h|7d|30d|90d|6mo|12mo|custom` (`from`/`to` as `YYYY-MM-DD`) and filters as `f_<dim>=value` (prefix `!` to exclude, `*` wildcards for `f_page`).
 
+## Use with AI agents (MCP)
+
+Create a dedicated key in **Settings → API keys**. It grants read access to analytics for all sites. Keep it private and revoke it in Settings when you finish. The built-in Streamable HTTP endpoint is `https://analytics.example.com/mcp` (also available at `/api/v1/mcp`). Replace the example origin with your Footfall origin. Only Footfall API keys work here.
+
+**Claude Code** — replace `YOUR_KEY` with the key you just created.
+
+```sh
+claude mcp add --transport http footfall https://analytics.example.com/mcp --header "Authorization: Bearer YOUR_KEY"
+```
+
+**Codex** — set `FOOTFALL_KEY` in the environment where you start Codex. Add this [MCP configuration](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) to `~/.codex/config.toml`.
+
+```toml
+[mcp_servers.footfall]
+url = "https://analytics.example.com/mcp"
+bearer_token_env_var = "FOOTFALL_KEY"
+```
+
+Try asking your agent
+
+- How did my site do this week vs last week?
+- Which tools have demand but low usage?
+- What are AI crawlers reading?
+
+| Task | Tools |
+| --- | --- |
+| Choose a site and summarize traffic | `list_sites`, `get_snapshot`, `get_overview`, `compare_periods` |
+| Explore traffic and usage | `get_breakdown`, `get_tool_usage`, `get_events`, `get_event_properties` |
+| Understand conversions | `get_goals`, `list_funnels`, `get_funnel`, `get_journeys` |
+| Check site health and audiences | `get_web_vitals`, `get_ai_crawlers`, `get_returning_visitors`, `get_realtime` |
+
+For multiple sites, pass the site ID as `site`. Reports default to `7d` in the site's timezone. Custom ranges use inclusive `from` and `to` dates in YYYY-MM-DD format. For a journey starting at a page, use `from_path` alongside custom dates. Dashboard filters support exclusions such as `{"device":"!Mobile"}` and page patterns such as `{"page":"/pdf/*"}`.
+
+`compare_periods` subtracts period B from period A. It checks up to 100 ranked entries per list and flags truncated rankings. It skips changes where a missing entry could be outside the ranking. Daily visitor counts are most reliable because anonymous hashes rotate daily unless returning tracking is enabled.
+
 ## Privacy
 
 - No cookies and no fingerprinting storage. IPs are used only in memory to compute a visitor hash.

@@ -1,6 +1,7 @@
 {
   "name": "footfall-worker",
   "version": "1.0.0",
+  "engines": { "node": ">=22.19.0" },
   "private": true,
   "description": "Footfall: cookieless, self-hosted web analytics on Cloudflare Workers + D1",
   "license": "MIT",

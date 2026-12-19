@@ -52,7 +52,7 @@ async function cookieValid(request, env) {
   return safeEqual(sig, await hmac(secretOf(env), 'login:' + exp));
 }
 
-async function apiKeyValid(request, env) {
+export async function apiKeyValid(request, env) {
   const h = request.headers.get('Authorization') || '';
   const m = h.match(/^Bearer\s+(footfall_[A-Za-z0-9]+)$/);
   if (!m) return false;
