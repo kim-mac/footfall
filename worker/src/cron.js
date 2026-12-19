@@ -118,7 +118,7 @@ export async function cleanup(env) {
 
 // ---------------- weekly report ----------------
 const fmtDur = (s) => (s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`);
-const arrow = (c) => (c === null || c === undefined ? '' : c > 0 ? `<span style="color:#16a34a">▲ ${c}%</span>` : c < 0 ? `<span style="color:#dc2626">▼ ${Math.abs(c)}%</span>` : '<span style="color:#737373">0%</span>');
+const arrow = (c) => (c === null || c === undefined ? '' : c > 0 ? `<span style="color:#17699c">▲ ${c}%</span>` : c < 0 ? `<span style="color:#dc2626">▼ ${Math.abs(c)}%</span>` : '<span style="color:#737373">0%</span>');
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 function table(title, rows, cols) {
@@ -145,7 +145,7 @@ export async function buildReport(env, site, settings) {
   const kpi = (label, v, ch) => `<td style="padding:12px;border:1px solid #eee;border-radius:8px;width:25%"><div style="color:#737373;font-size:12px;text-transform:uppercase">${label}</div><div style="font-size:22px;font-weight:700">${v}</div><div style="font-size:12px">${arrow(ch)}</div></td>`;
   const ai = cr.totals.ai_user + cr.totals.ai_search + cr.totals.ai_training;
   const range = `${new Date(P.from + off * 6e4).toISOString().slice(0, 10)} – ${new Date(P.to - 1 + off * 6e4).toISOString().slice(0, 10)}`;
-  const link = settings.base_url ? `<p style="margin-top:28px"><a href="${settings.base_url}/?site=${site.id}&period=7d" style="background:#16a34a;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">Open dashboard</a></p>` : '';
+  const link = settings.base_url ? `<p style="margin-top:28px"><a href="${settings.base_url}/?site=${site.id}&period=7d" style="background:#a9ddff;color:#154972;padding:10px 16px;border-radius:8px;text-decoration:none">Open dashboard</a></p>` : '';
   const html = `<div style="font-family:system-ui,-apple-system,sans-serif;max-width:620px;margin:auto;color:#0a0a0a">
     <h2 style="margin:0">${esc(site.name || site.id)} · weekly report</h2><p style="color:#737373;margin:4px 0 20px">${range} · vs previous 7 days</p>
     <table style="width:100%;border-spacing:6px"><tr>${kpi('Visitors', k.visitors, c.visitors)}${kpi('Pageviews', k.pageviews, c.pageviews)}${kpi('Bounce rate', k.bounce_rate + '%', c.bounce_rate === null ? null : -c.bounce_rate)}${kpi('Visit duration', fmtDur(k.avg_duration), c.avg_duration)}</tr></table>

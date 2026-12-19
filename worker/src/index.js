@@ -1,6 +1,9 @@
 import TRACKER from './client/build/t.min.js';
-import APP_HTML from './client/app.html';
-import APP_JS from './client/app.js';
+import APP_TEMPLATE from './client/app.html';
+import UI_CSS from './client/build/ui.css';
+import GEIST from './client/geist.woff2';
+import GEIST_MONO from './client/geist-mono.woff2';
+import APP_JS from './client/build/app.min.js';
 import { createApiKey, login, logout, whoami } from './auth.js';
 import { collect, collectCrawl, CORS } from './collect.js';
 import { buildReport, checkSpikes, getSettings, putSettings, scheduled, sendEmail, sendWebhook, SETTING_DEFAULTS } from './cron.js';
@@ -8,8 +11,10 @@ import { err, json, randomId } from './lib.js';
 import { createSite, getSites, invalidateSites, normalizeDomain } from './sites.js';
 import { DIMENSIONS, statsRoute } from './stats.js';
 
-const FAVICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#16a34a"/><path d="M8 22V16M13 22V10M18 22V13M23 22V7" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>`;
+const FAVICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#a9ddff"/><path d="M8 22V16M13 22V10M18 22V13M23 22V7" stroke="#154972" stroke-width="3" stroke-linecap="round"/></svg>`;
 const SECURITY = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY' };
+
+const APP_HTML = APP_TEMPLATE.replace('/* UI_CSS */', () => UI_CSS);
 
 function page(html, extra = '') {
   return new Response(html.replace('<!--BOOT-->', extra), {
@@ -177,6 +182,11 @@ async function handle(request, env, ctx) {
   if (path === '/api/event' && method === 'POST') return collect(request, env);
   if (path === '/api/crawl' && method === 'POST') return collectCrawl(request, env);
   if (path === '/favicon.svg' || path === '/favicon.ico') return new Response(FAVICON, { headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' } });
+  if (path === '/geist.woff2' || path === '/geist-mono.woff2') {
+    return new Response(path === '/geist.woff2' ? GEIST : GEIST_MONO, {
+      headers: { 'Content-Type': 'font/woff2', 'Cache-Control': 'public, max-age=604800' },
+    });
+  }
   if (path === '/app.js') return new Response(APP_JS, { headers: { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache' } });
   if (path === '/api/health') return json({ ok: true });
 
